@@ -42,7 +42,7 @@ import { RouterModule } from '@angular/router';
 import { IonIcon } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
 import { ellipsisHorizontal, trashOutline } from 'ionicons/icons';
-import { get } from 'lodash';
+import { get } from 'lodash-es';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
 import { catchError, filter, of } from 'rxjs';
 
@@ -185,8 +185,8 @@ export class GfAdminSettingsComponent implements OnInit {
         });
 
         this.dataSource = new MatTableDataSource(filteredProviders);
-        this.dataSource.sort = this.sort;
         this.dataSource.sortingDataAccessor = get;
+        this.dataSource.sort = this.sort;
 
         const ghostfolioApiKey = settings[
           PROPERTY_API_KEY_GHOSTFOLIO

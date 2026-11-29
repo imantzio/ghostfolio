@@ -20,7 +20,7 @@
           [countryCode]="getCountryCodeForCashPosition(element)"
           [dataSource]="element.assetProfile.dataSource"
           [symbol]="element.assetProfile.symbol"
-          [tooltip]="element.assetProfile.name"
+          [tooltip]="getHoldingName(element.assetProfile)"
         />
       </td>
     </ng-container>
@@ -36,19 +36,26 @@
       </th>
       <td
         *matCellDef="let element"
-        class="line-height-normal px-1"
+        class="lh-normal px-1"
         mat-cell
         [class.w-100]="mode() === 'simple'"
       >
-        <div class="text-truncate" [title]="element.assetProfile.name">
-          {{ element.assetProfile.name }}
-          @if (element.assetProfile.name === element.assetProfile.symbol) {
+        @let holdingName = getHoldingName(element.assetProfile);
+
+        <div class="text-truncate" [title]="holdingName">
+          {{ holdingName }}
+          @if (
+            !isCashPosition(element.assetProfile) &&
+            element.assetProfile.name === element.assetProfile.symbol
+          ) {
             <span>({{ element.assetProfile.assetSubClassLabel }})</span>
           }
         </div>
         @if (mode() === 'default') {
           <div>
-            <small class="text-muted">{{ element.assetProfile.symbol }}</small>
+            <small class="text-body-secondary">{{
+              element.assetProfile.symbol
+            }}</small>
           </div>
         }
       </td>
@@ -98,7 +105,7 @@
             [isLoading]="isLoading()"
             [locale]="locale()"
             [minimumPrecision]="0"
-            [precision]="6"
+            [precision]="8"
             [value]="element.quantity"
           />
         </div>

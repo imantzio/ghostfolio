@@ -71,7 +71,7 @@ export class AdminService {
     currency,
     dataSource,
     symbol
-  }: AssetProfileIdentifier & { currency?: string }): Promise<
+  }: AssetProfileIdentifier & { currency: string }): Promise<
     SymbolProfile | never
   > {
     try {
@@ -192,7 +192,11 @@ export class AdminService {
           return null;
         })
       )
-    ).filter(Boolean);
+    ).filter(
+      (dataProvider): dataProvider is NonNullable<typeof dataProvider> => {
+        return Boolean(dataProvider);
+      }
+    );
 
     return {
       activitiesCount,
@@ -635,7 +639,7 @@ export class AdminService {
     }
   }
 
-  public async putSetting(key: PropertyKey, value: string) {
+  public async putSetting(key: PropertyKey, value?: string) {
     let response: Property;
 
     if (value) {
@@ -725,7 +729,8 @@ export class AdminService {
             activityCount: true,
             country: true,
             dataProviderGhostfolioDailyRequests: true,
-            lastRequestAt: true
+            lastRequestAt: true,
+            lastRequestClient: true
           }
         },
         createdAt: true,
@@ -771,7 +776,8 @@ export class AdminService {
           activityCount: _count.activities || 0,
           country: analytics?.country,
           dailyApiRequests: analytics?.dataProviderGhostfolioDailyRequests || 0,
-          lastActivity: analytics?.lastRequestAt
+          lastActivity: analytics?.lastRequestAt,
+          lastRequestClient: analytics?.lastRequestClient
         };
       }
     );

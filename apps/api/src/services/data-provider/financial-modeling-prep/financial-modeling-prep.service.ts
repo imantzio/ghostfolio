@@ -47,16 +47,18 @@ import {
   isSameDay,
   parseISO
 } from 'date-fns';
-import { isArray, uniqBy } from 'lodash';
+import { isArray, uniqBy } from 'lodash-es';
 
 @Injectable()
 export class FinancialModelingPrepService
   implements DataProviderInterface, OnModuleInit
 {
   private static countriesMapping = {
+    'Aland Islands': 'AX',
     'Congo (Dem. Rep. of the)': 'CD',
     'Congo (Rep. of)': 'CG',
     'Czech Republic': 'CZ',
+    Korea: 'KR',
     'Korea (the Republic of)': 'KR',
     Macau: 'MO',
     'Russian Federation': 'RU',
@@ -89,8 +91,8 @@ export class FinancialModelingPrepService
   public async getAssetProfile({
     requestTimeout = this.configurationService.get('REQUEST_TIMEOUT'),
     symbol
-  }: GetAssetProfileParams): Promise<Partial<SymbolProfile>> {
-    let response: Partial<SymbolProfile> = {
+  }: GetAssetProfileParams): Promise<Partial<SymbolProfile> | undefined> {
+    let response: Partial<SymbolProfile> | undefined = {
       symbol,
       dataSource: this.getName()
     };
@@ -130,19 +132,7 @@ export class FinancialModelingPrepService
         );
         response.name = quote.name;
       } else {
-        const queryParams = new URLSearchParams({
-          symbol,
-          apikey: this.apiKey
-        });
-
-        const [assetProfile] = await this.fetchService
-          .fetch(
-            `${this.getUrl({ version: 'stable' })}/profile?${queryParams.toString()}`,
-            {
-              signal: AbortSignal.timeout(requestTimeout)
-            }
-          )
-          .then((res) => res.json());
+        const assetProfile = await this.getProfile({ requestTimeout, symbol });
 
         if (!assetProfile) {
           const indexProfile = await this.getIndexProfile({
@@ -184,6 +174,9 @@ export class FinancialModelingPrepService
             .then((res) => res.json());
 
           response.countries = etfCountryWeightings
+            .filter(({ country: countryName }) => {
+              return countryName?.toLowerCase() !== 'supranational';
+            })
             .map(({ country: countryName, weightPercentage }) => {
               return {
                 code: getCountryCodeByName({
@@ -397,10 +390,13 @@ export class FinancialModelingPrepService
           .then((res) => res.json());
 
         for (const { close, date } of historical) {
+          const parsedDate = parseDate(date);
+
           if (
-            (isSameDay(parseDate(date), currentFrom) ||
-              isAfter(parseDate(date), currentFrom)) &&
-            isBefore(parseDate(date), currentTo)
+            parsedDate &&
+            (isSameDay(parsedDate, currentFrom) ||
+              isAfter(parsedDate, currentFrom)) &&
+            isBefore(parsedDate, currentTo)
           ) {
             result[date] = {
               marketPrice: close
@@ -522,7 +518,7 @@ export class FinancialModelingPrepService
           marketState,
           currency: currencyBySymbolMap[symbol]?.currency,
           dataProviderInfo: this.getDataProviderInfo(),
-          dataSource: this.getDataProviderInfo().dataSource,
+          dataSource: this.getName(),
           marketPrice: price
         };
       }
@@ -547,6 +543,10 @@ export class FinancialModelingPrepService
     return 'AAPL';
   }
 
+  /**
+   * Financial Modeling Prep has no currency and no asset class in the search
+   * by ISIN, thus they are taken from the profile of the symbol.
+   */
   public async search({
     includeIndices = false,
     query,
@@ -576,18 +576,30 @@ export class FinancialModelingPrepService
 
         await Promise.all(
           result.map(({ symbol }) => {
-            return this.getAssetProfile({ symbol }).then((assetProfile) => {
-              assetProfileBySymbolMap[symbol] = assetProfile;
-            });
+            return this.getProfile({ requestTimeout, symbol })
+              .then((profile) => {
+                assetProfileBySymbolMap[symbol] = {
+                  ...this.parseAssetClass(profile),
+                  currency: profile?.currency
+                };
+              })
+              .catch((error) => {
+                this.logger.error(
+                  `Could not get the profile of ${symbol} (${this.getName()}): [${error?.name}] ${error?.message}`
+                );
+              });
           })
         );
 
-        items = result.map(({ assetClass, assetSubClass, name, symbol }) => {
+        items = result.map(({ name, symbol }) => {
+          const { assetClass, assetSubClass, currency } =
+            assetProfileBySymbolMap[symbol] ?? {};
+
           return {
             assetClass,
             assetSubClass,
+            currency,
             symbol,
-            currency: assetProfileBySymbolMap[symbol]?.currency,
             dataProviderInfo: this.getDataProviderInfo(),
             dataSource: this.getName(),
             name: this.formatName({ name })
@@ -673,7 +685,7 @@ export class FinancialModelingPrepService
   }: {
     requestTimeout: number;
     symbol: string;
-  }): Promise<Pick<SymbolProfile, 'currency' | 'name'>> {
+  }): Promise<Pick<SymbolProfile, 'currency' | 'name'> | undefined> {
     const results = await this.getSearchResults({
       requestTimeout,
       endpoint: 'search-symbol',
@@ -692,6 +704,30 @@ export class FinancialModelingPrepService
       currency: index.currency,
       name: this.formatName({ name: index.name })
     };
+  }
+
+  private async getProfile({
+    requestTimeout,
+    symbol
+  }: {
+    requestTimeout: number;
+    symbol: string;
+  }) {
+    const queryParams = new URLSearchParams({
+      symbol,
+      apikey: this.apiKey
+    });
+
+    const [profile] = await this.fetchService
+      .fetch(
+        `${this.getUrl({ version: 'stable' })}/profile?${queryParams.toString()}`,
+        {
+          signal: AbortSignal.timeout(requestTimeout)
+        }
+      )
+      .then((res) => res.json());
+
+    return profile;
   }
 
   private async getSearchResults({

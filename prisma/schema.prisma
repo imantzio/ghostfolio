@@ -1,7 +1,12 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = []
   binaryTargets   = ["debian-openssl-3.0.x", "linux-arm64-openssl-3.0.x", "native"]
+  previewFeatures = []
+  provider        = "prisma-client-js"
+}
+
+generator workspaceClient {
+  output   = "./generated"
+  provider = "prisma-client"
 }
 
 datasource db {
@@ -53,6 +58,7 @@ model Account {
 model AccountBalance {
   account   Account  @relation(fields: [accountId, userId], onDelete: Cascade, references: [id, userId])
   accountId String
+  comment   String?
   createdAt DateTime @default(now())
   date      DateTime @default(now())
   id        String   @id @default(uuid())
@@ -60,19 +66,20 @@ model AccountBalance {
   userId    String
   value     Float
 
-  @@unique([accountId, date])
+  @@unique([accountId, userId, date])
   @@index([accountId])
   @@index([date])
 }
 
 model Analytics {
-  activityCount                       Int      @default(0)
+  activityCount                       Int            @default(0)
   country                             String?
-  dataProviderGhostfolioDailyRequests Int      @default(0)
-  lastRequestAt                       DateTime @default(now())
-  updatedAt                           DateTime @updatedAt
-  user                                User     @relation(fields: [userId], onDelete: Cascade, references: [id])
-  userId                              String   @id
+  dataProviderGhostfolioDailyRequests Int            @default(0)
+  lastRequestAt                       DateTime       @default(now())
+  lastRequestClient                   RequestClient?
+  updatedAt                           DateTime       @updatedAt
+  user                                User           @relation(fields: [userId], onDelete: Cascade, references: [id])
+  userId                              String         @id
 
   @@index([lastRequestAt])
   @@index([updatedAt])
@@ -168,9 +175,7 @@ model MarketData {
   state            MarketDataState @default(CLOSE)
   symbol           String
 
-  @@unique([dataSource, date, symbol])
-  @@index([dataSource])
-  @@index([dataSource, symbol])
+  @@unique([dataSource, symbol, date])
   @@index([date])
   @@index([state])
   @@index([symbol])
@@ -390,6 +395,13 @@ enum Provider {
   GOOGLE
   INTERNET_IDENTITY
   OIDC
+}
+
+enum RequestClient {
+  API
+  MCP
+  SELF_HOSTING
+  WEB
 }
 
 enum Role {

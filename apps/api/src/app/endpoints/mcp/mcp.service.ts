@@ -1,13 +1,17 @@
-import { ImportService } from '@ghostfolio/api/app/import/import.service';
-import { SymbolService } from '@ghostfolio/api/app/symbol/symbol.service';
-import { UserService } from '@ghostfolio/api/app/user/user.service';
+import { CallerFacingError } from '@ghostfolio/api/errors/caller-facing.error';
 import {
-  getMaskedGhostfolioDataSource,
-  getUnmaskedGhostfolioDataSource
+  transformDataSourceInRequest,
+  transformDataSourceInResponse
 } from '@ghostfolio/api/helper/data-source.helper';
+import { AccountBalanceService } from '@ghostfolio/api/services/account-balance/account-balance.service';
+import { AccountService } from '@ghostfolio/api/services/account/account.service';
 import { ApiService } from '@ghostfolio/api/services/api/api.service';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
+import { ImportService } from '@ghostfolio/api/services/import/import.service';
 import { PortfolioTableService } from '@ghostfolio/api/services/portfolio-table/portfolio-table.service';
+import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
+import { SymbolService } from '@ghostfolio/api/services/symbol/symbol.service';
+import { UserService } from '@ghostfolio/api/services/user/user.service';
 import { getIntervalFromDateRange } from '@ghostfolio/common/calculation-helper';
 import { DEFAULT_LANGUAGE_CODE } from '@ghostfolio/common/config';
 import { hasPermission, permissions } from '@ghostfolio/common/permissions';
@@ -19,17 +23,22 @@ import { z } from 'zod';
 import {
   GET_ACCOUNTS_PARAMETERS,
   GET_ACTIVITIES_PARAMETERS,
+  GET_PERFORMANCE_PARAMETERS,
   IMPORT_ACTIVITIES_PARAMETERS,
-  SEARCH_ASSET_PROFILES_PARAMETERS
+  SEARCH_ASSET_PROFILES_PARAMETERS,
+  UPDATE_ACCOUNT_BALANCE_PARAMETERS
 } from './mcp.schemas';
 
 @Injectable()
 export class McpService {
   public constructor(
+    private readonly accountBalanceService: AccountBalanceService,
+    private readonly accountService: AccountService,
     private readonly apiService: ApiService,
     private readonly configurationService: ConfigurationService,
     private readonly importService: ImportService,
     private readonly portfolioTableService: PortfolioTableService,
+    private readonly symbolProfileService: SymbolProfileService,
     private readonly symbolService: SymbolService,
     private readonly userService: UserService
   ) {}
@@ -38,18 +47,22 @@ export class McpService {
     accountIds,
     assetClasses,
     holding,
-    userId
-  }: z.infer<typeof GET_ACCOUNTS_PARAMETERS> & { userId: string }) {
+    userId,
+    withValues
+  }: z.infer<typeof GET_ACCOUNTS_PARAMETERS> & {
+    userId: string;
+    withValues?: boolean;
+  }) {
     const filters = this.apiService.buildFiltersFromQueryParams({
+      ...this.getHoldingFilterParameters({ holding }),
       filterByAccounts: accountIds,
-      filterByAssetClasses: assetClasses,
-      filterByDataSource: holding?.dataSource,
-      filterBySymbol: holding?.symbol
+      filterByAssetClasses: assetClasses
     });
 
     const table = await this.portfolioTableService.getAccountsTable({
       filters,
-      userId
+      userId,
+      withValues
     });
 
     return this.getTextResult(table);
@@ -63,10 +76,12 @@ export class McpService {
     skip,
     take,
     userCurrency,
-    userId
+    userId,
+    withValues
   }: z.infer<typeof GET_ACTIVITIES_PARAMETERS> & {
     userCurrency: string;
     userId: string;
+    withValues?: boolean;
   }) {
     let endDate: Date | undefined;
     let startDate: Date | undefined;
@@ -78,9 +93,8 @@ export class McpService {
     }
 
     const filters = this.apiService.buildFiltersFromQueryParams({
-      filterByAssetClasses: assetClasses,
-      filterByDataSource: holding?.dataSource,
-      filterBySymbol: holding?.symbol
+      ...this.getHoldingFilterParameters({ holding }),
+      filterByAssetClasses: assetClasses
     });
 
     const table = await this.portfolioTableService.getActivitiesTable({
@@ -91,16 +105,82 @@ export class McpService {
       take,
       userCurrency,
       userId,
+      withValues,
       types: activityTypes
     });
 
     return this.getTextResult(table);
   }
 
-  public async getPortfolio({ userId }: { userId: string }) {
+  /**
+   * Gives the currency, the data source, the ISIN, the name and the symbol of
+   * the active asset profiles of the investment activities of the user, also
+   * of the closed positions and of the excluded accounts. It is not a tool: the
+   * import of activities with Ghostfolio AI uses it to match the assets
+   * without the portfolio calculation of the tool get-portfolio.
+   */
+  public async getAssetProfilesOfUser({ userId }: { userId: string }) {
+    const symbolProfiles =
+      await this.symbolProfileService.getSymbolProfilesOfUser({ userId });
+
+    return symbolProfiles.map(
+      ({ currency, dataSource, isin, name, symbol }) => {
+        return {
+          currency,
+          isin,
+          name,
+          symbol,
+          dataSource: transformDataSourceInResponse({
+            dataSource,
+            configurationService: this.configurationService
+          })
+        };
+      }
+    );
+  }
+
+  public async getPerformance({
+    accountIds,
+    assetClasses,
+    holding,
+    range,
+    userId,
+    withAssetPerformanceInBaseCurrency,
+    withValues
+  }: z.infer<typeof GET_PERFORMANCE_PARAMETERS> & {
+    userId: string;
+    withAssetPerformanceInBaseCurrency?: boolean;
+    withValues?: boolean;
+  }) {
+    const filters = this.apiService.buildFiltersFromQueryParams({
+      ...this.getHoldingFilterParameters({ holding }),
+      filterByAccounts: accountIds,
+      filterByAssetClasses: assetClasses
+    });
+
+    const table = await this.portfolioTableService.getPerformanceTable({
+      filters,
+      userId,
+      withAssetPerformanceInBaseCurrency,
+      withValues,
+      dateRange: range
+    });
+
+    return this.getTextResult(table);
+  }
+
+  public async getPortfolio({
+    userId,
+    withValues
+  }: {
+    userId: string;
+    withValues?: boolean;
+  }) {
     const table = await this.portfolioTableService.getHoldingsTable({
       userId,
-      languageCode: DEFAULT_LANGUAGE_CODE
+      withValues,
+      languageCode: DEFAULT_LANGUAGE_CODE,
+      withDataSource: true
     });
 
     return this.getTextResult(table);
@@ -123,17 +203,11 @@ export class McpService {
       permission: permissions.createActivity
     });
 
-    const ghostfolioDataSources = this.configurationService.get(
-      'ENABLE_FEATURE_SUBSCRIPTION'
-    )
-      ? this.configurationService.get('DATA_SOURCES_GHOSTFOLIO_DATA_PROVIDER')
-      : [];
-
     const activitiesDto = activities.map((activity) => {
       return {
         ...activity,
-        dataSource: getUnmaskedGhostfolioDataSource({
-          ghostfolioDataSources,
+        dataSource: transformDataSourceInRequest({
+          configurationService: this.configurationService,
           dataSource: activity.dataSource
         })
       };
@@ -171,12 +245,6 @@ export class McpService {
 
     const { items } = await this.symbolService.lookup({ query, user });
 
-    const ghostfolioDataSources = this.configurationService.get(
-      'ENABLE_FEATURE_SUBSCRIPTION'
-    )
-      ? this.configurationService.get('DATA_SOURCES_GHOSTFOLIO_DATA_PROVIDER')
-      : [];
-
     const assetProfiles = items.flatMap(
       ({
         assetClass,
@@ -198,9 +266,9 @@ export class McpService {
             currency,
             name,
             symbol,
-            dataSource: getMaskedGhostfolioDataSource({
+            dataSource: transformDataSourceInResponse({
               dataSource,
-              ghostfolioDataSources
+              configurationService: this.configurationService
             })
           }
         ];
@@ -208,6 +276,54 @@ export class McpService {
     );
 
     return this.getTextResult(JSON.stringify({ assetProfiles }, null, 2));
+  }
+
+  public async updateAccountBalance({
+    accountId,
+    balance,
+    date,
+    userId
+  }: z.infer<typeof UPDATE_ACCOUNT_BALANCE_PARAMETERS> & { userId: string }) {
+    await this.getUserWithPermission({
+      userId,
+      permission: permissions.createAccountBalance
+    });
+
+    const account = await this.accountService.account({
+      id_userId: {
+        userId,
+        id: accountId
+      }
+    });
+
+    if (!account) {
+      throw new CallerFacingError(
+        'The account does not exist. Use get-accounts to get the identifier of the account.'
+      );
+    }
+
+    await this.accountBalanceService.createOrUpdateAccountBalance({
+      balance,
+      date,
+      accountId: account.id,
+      userId: account.userId
+    });
+
+    return this.getTextResult(
+      `Updated the cash balance of the account at ${date}`
+    );
+  }
+
+  private getHoldingFilterParameters({
+    holding
+  }: Pick<z.infer<typeof GET_ACCOUNTS_PARAMETERS>, 'holding'>) {
+    return {
+      filterByDataSource: transformDataSourceInRequest({
+        configurationService: this.configurationService,
+        dataSource: holding?.dataSource
+      }),
+      filterBySymbol: holding?.symbol
+    };
   }
 
   private getTextResult(text: string) {

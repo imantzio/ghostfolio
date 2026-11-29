@@ -1,7 +1,10 @@
+import { isValidMcpOAuthIssuerUrl } from '@ghostfolio/api/helper/mcp-oauth.helper';
+import { getHelmetOptions } from '@ghostfolio/api/helper/security-headers.helper';
 import { languageRedirectMiddleware } from '@ghostfolio/api/middlewares/language-redirect.middleware';
 import { createMcpAuthorizationMiddleware } from '@ghostfolio/api/middlewares/mcp-authorization.middleware';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
 import { ImpersonationService } from '@ghostfolio/api/services/impersonation/impersonation.service';
+import { UserService } from '@ghostfolio/api/services/user/user.service';
 import {
   BULL_BOARD_ROUTE,
   DEFAULT_HOST,
@@ -14,6 +17,7 @@ import {
 import {
   Logger,
   LogLevel,
+  ShutdownSignal,
   ValidationPipe,
   VersioningType
 } from '@nestjs/common';
@@ -50,7 +54,7 @@ async function bootstrap() {
 
   try {
     customLogLevels = JSON.parse(
-      configService.get<string>('LOG_LEVELS')
+      configService.get<string>('LOG_LEVELS') ?? ''
     ) as LogLevel[];
   } catch {}
 
@@ -65,6 +69,14 @@ async function bootstrap() {
   });
 
   app.enableCors();
+
+  // Let the open requests and the active queue jobs finish on SIGINT and
+  // SIGTERM before the process stops. Exit explicitly because Linux ignores
+  // the re-raised signal if the process runs as PID 1
+  app.enableShutdownHooks([ShutdownSignal.SIGINT, ShutdownSignal.SIGTERM], {
+    useProcessExit: true
+  });
+
   app.enableVersioning({
     defaultVersion: '1',
     type: VersioningType.URI
@@ -72,6 +84,7 @@ async function bootstrap() {
   app.setGlobalPrefix('api', {
     exclude: [
       `${BULL_BOARD_ROUTE.substring(1)}{/*wildcard}`,
+      '.well-known{/*wildcard}',
       'sitemap.xml',
       ...SUPPORTED_LANGUAGE_CODES.map((languageCode) => {
         // Exclude language-specific routes with an optional wildcard
@@ -93,30 +106,29 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  if (configService.get<string>('ENABLE_FEATURE_SUBSCRIPTION') === 'true') {
+  const configurationService = app.get(ConfigurationService);
+
+  const isSubscriptionEnabled =
+    configService.get<string>('ENABLE_FEATURE_SUBSCRIPTION') === 'true';
+
+  if (
+    isSubscriptionEnabled ||
+    configurationService.get('ENABLE_FEATURE_SECURITY_HEADERS')
+  ) {
+    const helmetMiddleware = helmet(
+      getHelmetOptions({ isSubscriptionEnabled })
+    );
+
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith(STORYBOOK_PATH)) {
         next();
       } else {
-        helmet({
-          contentSecurityPolicy: {
-            directives: {
-              connectSrc: ["'self'", 'https://js.stripe.com'], // Allow connections to Stripe
-              frameSrc: ["'self'", 'https://js.stripe.com'], // Allow loading frames from Stripe
-              scriptSrc: ["'self'", "'unsafe-inline'", 'https://js.stripe.com'], // Allow inline scripts and scripts from Stripe
-              scriptSrcAttr: ["'self'", "'unsafe-inline'"], // Allow inline event handlers
-              styleSrc: ["'self'", "'unsafe-inline'"] // Allow inline styles
-            }
-          },
-          crossOriginOpenerPolicy: false // Disable Cross-Origin-Opener-Policy header (for Internet Identity)
-        })(req, res, next);
+        helmetMiddleware(req, res, next);
       }
     });
   }
 
   app.use(languageRedirectMiddleware);
-
-  const configurationService = app.get(ConfigurationService);
 
   const trustProxy = configurationService.get('TRUST_PROXY');
 
@@ -141,7 +153,16 @@ async function bootstrap() {
       const { hostname } = new URL(configurationService.get('ROOT_URL'));
 
       logger.warn(
-        `The Model Context Protocol (MCP) is enabled, but ROOT_URL is not set. A client which calls the endpoint from a browser page is accepted only with the origin ${hostname}.`
+        `The Model Context Protocol (MCP) is enabled, but ROOT_URL is not set. The endpoint accepts only requests to the host name ${hostname}. Set ROOT_URL to the public URL of the instance.`
+      );
+    }
+
+    if (
+      configurationService.get('ENABLE_FEATURE_MCP_OAUTH') &&
+      !isValidMcpOAuthIssuerUrl(configurationService)
+    ) {
+      logger.warn(
+        'The authorization with OAuth 2.1 of the Model Context Protocol (MCP) is enabled, but ROOT_URL does not use HTTPS. The authorization stays disabled. Set ROOT_URL to the public HTTPS URL of the instance.'
       );
     }
 
@@ -150,7 +171,11 @@ async function bootstrap() {
     // specification instead of an error of the protocol
     app.use(
       MCP_ENDPOINT,
-      createMcpAuthorizationMiddleware(app.get(ImpersonationService))
+      createMcpAuthorizationMiddleware({
+        configurationService,
+        impersonationService: app.get(ImpersonationService),
+        userService: app.get(UserService)
+      })
     );
 
     const mcpStrategy = app.get<McpStrategy>(MCP_STRATEGY);
@@ -177,7 +202,7 @@ async function bootstrap() {
 
     let address = app.getHttpServer().address();
 
-    if (typeof address === 'object') {
+    if (address && typeof address === 'object') {
       const addressObject = address;
       let host = addressObject.address;
 

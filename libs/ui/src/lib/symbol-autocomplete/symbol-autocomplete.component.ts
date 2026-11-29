@@ -36,7 +36,7 @@ import {
 } from '@angular/material/form-field';
 import { MatInput, MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { isString } from 'lodash';
+import { isString } from 'lodash-es';
 import { tap } from 'rxjs';
 import {
   debounceTime,
@@ -158,7 +158,7 @@ export class GfSymbolAutocompleteComponent
         this.lookupItems = filteredLookupItems.map((lookupItem) => {
           return {
             ...lookupItem,
-            assetSubClassString: translate(lookupItem.assetSubClass)
+            assetSubClassString: translate(lookupItem.assetSubClass ?? '')
           };
         });
 
@@ -207,7 +207,7 @@ export class GfSymbolAutocompleteComponent
     this.lookupItems = this.defaultLookupItems.map((lookupItem) => {
       return {
         ...lookupItem,
-        assetSubClassString: translate(lookupItem.assetSubClass)
+        assetSubClassString: translate(lookupItem.assetSubClass ?? '')
       };
     });
 

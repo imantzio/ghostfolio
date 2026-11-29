@@ -49,7 +49,7 @@ import {
   removeCircleOutline,
   timeOutline
 } from 'ionicons/icons';
-import { get } from 'lodash';
+import { get } from 'lodash-es';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
 
 @Component({
@@ -202,8 +202,8 @@ export class GfAdminJobsComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ jobs }) => {
         this.dataSource = new MatTableDataSource(jobs);
-        this.dataSource.sort = this.sort();
         this.dataSource.sortingDataAccessor = get;
+        this.dataSource.sort = this.sort();
 
         this.isLoading = false;
 
