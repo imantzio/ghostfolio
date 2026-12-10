@@ -55,6 +55,7 @@ import { HealthModule } from './endpoints/health/health.module';
 import { ImportModule } from './endpoints/import/import.module';
 import { InfoModule } from './endpoints/info/info.module';
 import { LogoModule } from './endpoints/logo/logo.module';
+import { MarketAnalysisModule } from './endpoints/market-analysis/market-analysis.module';
 import { MarketDataModule } from './endpoints/market-data/market-data.module';
 import { McpModule } from './endpoints/mcp/mcp.module';
 import { OAuthModule } from './endpoints/oauth/oauth.module';
@@ -126,6 +127,7 @@ import { PortfolioModule } from './portfolio/portfolio.module';
     ImportModule,
     InfoModule,
     LogoModule,
+    MarketAnalysisModule,
     MarketDataModule,
     McpModule,
     OAuthModule,

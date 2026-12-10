@@ -16,6 +16,11 @@ if (typeof window !== 'undefined') {
 }
 
 export const internalRoutes = {
+  marketAnalysis: {
+    path: 'market-analysis',
+    routerLink: ['/market-analysis'],
+    title: 'Market Analysis'
+  },
   account: {
     path: 'account',
     routerLink: ['/account'],

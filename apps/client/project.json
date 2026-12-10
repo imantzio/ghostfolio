@@ -209,6 +209,9 @@
           },
           {
             "command": "shx cp LICENSE dist/apps/client/assets"
+          },
+          {
+            "command": "node tools/market-analysis/build.mjs"
           }
         ],
         "parallel": false

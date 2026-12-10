@@ -24,6 +24,7 @@ RUN npm ci
 
 COPY ./apps apps/
 COPY ./libs libs/
+COPY ./tools/market-analysis tools/market-analysis/
 COPY ./jest.config.ts jest.config.ts
 COPY ./jest.preset.js jest.preset.js
 COPY ./nx.json nx.json

@@ -310,27 +310,42 @@ model TagsOnAccounts {
   @@index([tagId])
 }
 
+model MarketAnalysisDocument {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  name      String
+  content   Json
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, kind])
+}
+
 model User {
-  accessesGet   Access[]        @relation("accessGet")
-  accessesGive  Access[]        @relation("accessGive")
-  accessToken   String?
-  accounts      Account[]
-  activities    Order[]
-  analytics     Analytics?
-  apiKeys       ApiKey[]
-  authChallenge String?
-  authDevices   AuthDevice[]
-  createdAt     DateTime        @default(now())
-  id            String          @id @default(uuid())
-  provider      Provider        @default(ANONYMOUS)
-  role          Role            @default(USER)
-  settings      Settings?
-  subscriptions Subscription[]
-  tags          Tag[]
-  thirdPartyId  String?
-  updatedAt     DateTime        @updatedAt
-  watchlist     SymbolProfile[] @relation("UserWatchlist")
-  SymbolProfile SymbolProfile[]
+  marketAnalysisDocuments MarketAnalysisDocument[]
+  accessesGet             Access[]                 @relation("accessGet")
+  accessesGive            Access[]                 @relation("accessGive")
+  accessToken             String?
+  accounts                Account[]
+  activities              Order[]
+  analytics               Analytics?
+  apiKeys                 ApiKey[]
+  authChallenge           String?
+  authDevices             AuthDevice[]
+  createdAt               DateTime                 @default(now())
+  id                      String                   @id @default(uuid())
+  provider                Provider                 @default(ANONYMOUS)
+  role                    Role                     @default(USER)
+  settings                Settings?
+  subscriptions           Subscription[]
+  tags                    Tag[]
+  thirdPartyId            String?
+  updatedAt               DateTime                 @updatedAt
+  watchlist               SymbolProfile[]          @relation("UserWatchlist")
+  SymbolProfile           SymbolProfile[]
 
   @@index([accessToken])
   @@index([createdAt])

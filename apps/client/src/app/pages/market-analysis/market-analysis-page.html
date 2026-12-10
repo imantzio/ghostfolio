@@ -1,0 +1,226 @@
+<main class="analysis" [class.light]="theme === 'light'">
+  <div class="analysis-heading">
+    <div>
+      <span class="eyebrow">RESEARCH WORKSPACE</span>
+      <h1>Market Analysis</h1>
+    </div>
+    <div class="heading-actions">
+      <button type="button" (click)="toggleTheme()">
+        {{ theme === 'dark' ? 'Light theme' : 'Dark theme' }}</button><button
+        type="button"
+        (click)="studioOpen = !studioOpen"
+      >
+        {{ studioOpen ? 'Hide' : 'Show' }} Pine Studio
+      </button>
+    </div>
+  </div>
+  <div aria-label="Saved chart layouts" class="layout-bar">
+    <label
+      >Layouts<select
+        aria-label="Saved layouts"
+        [disabled]="busy"
+        [(ngModel)]="layoutId"
+        (change)="openLayout()"
+      >
+        <option value="">New chart</option>
+        @for (item of layouts; track item.id) {
+          <option [value]="item.id">{{ item.name }}</option>
+        }
+      </select></label
+    >
+    <input
+      aria-label="Layout name"
+      maxlength="120"
+      [disabled]="busy"
+      [(ngModel)]="layoutName"
+    />
+    <button
+      class="primary"
+      type="button"
+      [disabled]="busy || !loaded"
+      (click)="saveLayout()"
+    >
+      Save layout
+    </button>
+    <button
+      type="button"
+      [disabled]="busy || !loaded"
+      (click)="saveLayout(true)"
+    >
+      Duplicate layout
+    </button>
+    <button
+      type="button"
+      [disabled]="busy || !layoutId"
+      (click)="deleteDocument('LAYOUT')"
+    >
+      Delete layout
+    </button>
+    <button type="button" [disabled]="busy" (click)="resetChart()">
+      New chart
+    </button>
+  </div>
+  <div class="connection" role="status">{{ connection }}</div>
+  @if (error) {
+    <div class="feedback error" role="alert">{{ error }}</div>
+  }
+  @if (notice) {
+    <div class="feedback" role="status">{{ notice }}</div>
+  }
+  <button
+    class="fullscreen-exit"
+    type="button"
+    [hidden]="!chartFullscreen"
+    (click)="exitFullscreen()"
+  >
+    Exit fullscreen (Esc)
+  </button>
+  <iframe
+    #chartFrame
+    class="chart-frame"
+    sandbox="allow-scripts"
+    src="/assets/market-analysis/index.html"
+    title="Interactive market analysis chart"
+    [class.chart-fullscreen]="chartFullscreen"
+    (load)="frameLoaded()"
+  ></iframe>
+  <section
+    aria-label="Pine Script Studio"
+    class="studio"
+    [hidden]="!studioOpen"
+  >
+    <div class="studio-heading">
+      <div>
+        <h2>Pine Script Studio</h2>
+        <p>Write, run and keep your own indicators.</p>
+      </div>
+      <button
+        class="primary"
+        type="button"
+        [disabled]="!loaded"
+        (click)="run()"
+      >
+        Run indicator
+      </button>
+    </div>
+    <div class="studio-controls">
+      <label
+        >My scripts<select
+          aria-label="Saved scripts"
+          [disabled]="busy"
+          [(ngModel)]="scriptId"
+          (change)="openScript()"
+        >
+          <option value="">New script</option>
+          @for (item of scripts; track item.id) {
+            <option [value]="item.id">{{ item.name }}</option>
+          }
+        </select></label
+      >
+      <input
+        aria-label="Script name"
+        maxlength="120"
+        [disabled]="busy"
+        [(ngModel)]="scriptName"
+      />
+      <button type="button" [disabled]="busy" (click)="saveScript()">
+        Save script
+      </button>
+      <button type="button" [disabled]="busy" (click)="saveScript(true)">
+        Duplicate script
+      </button>
+      <button
+        type="button"
+        [disabled]="busy || !scriptId"
+        (click)="deleteDocument('SCRIPT')"
+      >
+        Delete script
+      </button>
+      <button type="button" [disabled]="busy" (click)="newScript()">
+        New script
+      </button>
+      <label class="import-button"
+        >Import .pine<input
+          accept=".pine,.txt,text/plain"
+          aria-label="Import Pine source"
+          type="file"
+          [disabled]="busy"
+          (change)="importSource($event)"
+      /></label>
+      <button type="button" (click)="exportSource()">Export .pine</button>
+    </div>
+    <div
+      #editorHost
+      aria-label="Pine Script editor"
+      class="pine-editor"
+      [attr.inert]="busy ? '' : null"
+    ></div>
+    <div class="studio-footer">
+      <label
+        >Examples<select
+          #exampleSelect
+          aria-label="Pine examples"
+          [disabled]="busy"
+          (change)="useExample(exampleSelect.value)"
+        >
+          <option value="">Load a reusable example…</option>
+          @for (example of examples; track example.name) {
+            <option [value]="example.name">{{ example.name }}</option>
+          }
+        </select></label
+      ><span
+        >Inputs, colors, visibility and panes: use the indicator’s settings on
+        the chart.</span
+      >
+    </div>
+  </section>
+  <details class="analysis-help">
+    <summary>Formulas, history and Pine compatibility</summary>
+    <p>
+      Binance Spot prices and UTC candles begin at each pair’s exchange listing.
+      Daily and weekly averages use actual daily and weekly candles. The forming
+      candle is provisional. No prices are fabricated before listing, and
+      indicators need sufficient warm-up history.
+    </p>
+    <p>
+      Bull Market Support Band: 20-week SMA and 21-week EMA. Pi Cycle: 111-day
+      SMA and twice the 350-day SMA. Logarithmic regression: rolling
+      least-squares fit ln(price) = a + b × ln(days since the configurable
+      origin), with residual standard-deviation bands. The default fit window is
+      365 chart bars. These bands are a statistical model, not an Into the
+      Cryptoverse risk score or a prediction.
+    </p>
+    <p>
+      PineTS supports a subset of Pine Script v5/v6. This studio accepts
+      indicators; strategies, imports, fundamental, footprint, seed and
+      currency-rate data are unavailable. Other unsupported functions report
+      runtime errors. Limits: 64 KiB source, 5,000 candles per requested series,
+      eight simultaneous Pine indicators, 15 seconds per compilation or
+      calculation, and 1 MiB per saved layout. A worker exceeding its time
+      budget is terminated. Use New chart to recover from an invalid saved
+      indicator.
+    </p>
+    <p>
+      Save layout stores asset, timeframe, scale, chart type, drawings and
+      active indicators with source, inputs and styling. Save script keeps
+      editable source independently. Edit a document’s name and save to rename
+      it. Duplicate creates a separate copy. Libraries belong to your signed-in
+      Ghostfolio account.
+    </p>
+    <p>
+      Charting by
+      <a
+        href="https://github.com/LuxAlgo/Vela"
+        rel="noopener noreferrer"
+        target="_blank"
+        >Vela</a
+      >; Pine execution by
+      <a
+        href="https://github.com/LuxAlgo/PineTS"
+        rel="noopener noreferrer"
+        target="_blank"
+        >PineTS</a
+      >. Source available in this application’s Ghostfolio fork under AGPL-3.0.
+    </p>
+  </details>
+</main>

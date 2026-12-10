@@ -1,5 +1,32 @@
 import { HelmetOptions } from 'helmet';
 
+// This policy is exclusive to the chart frame; the main application never allows eval.
+export function getMarketAnalysisHelmetOptions(): HelmetOptions {
+  return {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'none'"],
+        scriptSrc: ["'self'", "'unsafe-eval'"],
+        styleSrc: ["'unsafe-inline'"],
+        imgSrc: ['data:', 'blob:'],
+        connectSrc: [
+          'https://data-api.binance.vision',
+          'wss://data-stream.binance.vision:443'
+        ],
+        workerSrc: ['blob:'],
+        frameAncestors: ["'self'"],
+        baseUri: ["'none'"],
+        formAction: ["'none'"],
+        sandbox: ['allow-scripts']
+      }
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: false,
+    strictTransportSecurity: false
+  };
+}
+
 export function getHelmetOptions({
   isSubscriptionEnabled
 }: {

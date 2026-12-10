@@ -6,6 +6,15 @@ import { AuthGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   {
+    canActivate: [AuthGuard],
+    path: internalRoutes.marketAnalysis.path,
+    title: internalRoutes.marketAnalysis.title,
+    loadComponent: () =>
+      import('./pages/market-analysis/market-analysis-page.component').then(
+        (c) => c.GfMarketAnalysisPageComponent
+      )
+  },
+  {
     path: publicRoutes.about.path,
     loadChildren: () =>
       import('./pages/about/about-page.routes').then((m) => m.routes)

@@ -1,5 +1,8 @@
 import { isValidMcpOAuthIssuerUrl } from '@ghostfolio/api/helper/mcp-oauth.helper';
-import { getHelmetOptions } from '@ghostfolio/api/helper/security-headers.helper';
+import {
+  getHelmetOptions,
+  getMarketAnalysisHelmetOptions
+} from '@ghostfolio/api/helper/security-headers.helper';
 import { languageRedirectMiddleware } from '@ghostfolio/api/middlewares/language-redirect.middleware';
 import { createMcpAuthorizationMiddleware } from '@ghostfolio/api/middlewares/mcp-authorization.middleware';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
@@ -111,6 +114,13 @@ async function bootstrap() {
   const isSubscriptionEnabled =
     configService.get<string>('ENABLE_FEATURE_SUBSCRIPTION') === 'true';
 
+  const marketAnalysisHelmet = helmet(getMarketAnalysisHelmetOptions());
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/assets/market-analysis/'))
+      marketAnalysisHelmet(req, res, next);
+    else next();
+  });
+
   if (
     isSubscriptionEnabled ||
     configurationService.get('ENABLE_FEATURE_SECURITY_HEADERS')
@@ -120,7 +130,10 @@ async function bootstrap() {
     );
 
     app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith(STORYBOOK_PATH)) {
+      if (
+        req.path.startsWith(STORYBOOK_PATH) ||
+        req.path.startsWith('/assets/market-analysis/')
+      ) {
         next();
       } else {
         helmetMiddleware(req, res, next);

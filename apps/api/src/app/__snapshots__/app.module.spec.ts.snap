@@ -184,6 +184,14 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [],
     "permission": "accessAdminControl",
   },
+  "DELETE /market-analysis/documents/:id": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
   "DELETE /platform/:id": {
     "allowDuringImpersonation": true,
     "guards": [
@@ -687,6 +695,22 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [
       "TransformDataSourceInRequestInterceptor",
     ],
+  },
+  "GET /market-analysis/documents": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
+  "GET /market-analysis/documents/:id": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
   },
   "GET /market-data/markets": {
     "allowDuringImpersonation": true,
@@ -1267,6 +1291,14 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "permission": "createActivity",
   },
+  "POST /market-analysis/documents": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
   "POST /market-data/:dataSource/:symbol": {
     "allowDuringImpersonation": true,
     "guards": [
@@ -1438,6 +1470,14 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "interceptors": [],
     "permission": "accessAdminControl",
+  },
+  "PUT /market-analysis/documents/:id": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
   },
   "PUT /platform/:id": {
     "allowDuringImpersonation": true,

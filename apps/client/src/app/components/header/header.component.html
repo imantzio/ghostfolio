@@ -58,6 +58,17 @@
           >Accounts</a
         >
       </li>
+      <li class="list-inline-item">
+        <a
+          class="d-none d-sm-block rounded"
+          mat-button
+          [class.fw-bold]="
+            currentRoute() === internalRoutes.marketAnalysis.path
+          "
+          [routerLink]="internalRoutes.marketAnalysis.routerLink"
+          >Market Analysis</a
+        >
+      </li>
       @if (hasPermissionToAccessAdminControl) {
         <li class="list-inline-item">
           <a
@@ -263,6 +274,12 @@
             [class.fw-bold]="currentRoute() === internalRoutes.accounts.path"
             [routerLink]="routerLinkAccounts"
             >Accounts</a
+          >
+          <a
+            class="d-flex d-sm-none"
+            mat-menu-item
+            [routerLink]="internalRoutes.marketAnalysis.routerLink"
+            >Market Analysis</a
           >
           <a
             i18n
