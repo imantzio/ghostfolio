@@ -8,6 +8,15 @@ permissions:
   contents: read
 
 jobs:
+  release-tooling:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test release tooling offline
+        run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: Check release shell syntax
+        run: bash -n scripts/release/pi/production-common.sh && bash -n scripts/release/pi/production-deploy.sh && bash -n scripts/release/pi/production-recovery.sh
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -40,7 +49,7 @@ jobs:
   staging-image:
     name: Publish ARM64 staging image
     if: github.event_name == 'workflow_dispatch'
-    needs: build
+    needs: [build, release-tooling]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,9 +73,23 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and publish
+        id: image
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/ghostfolio:staging-${{ github.sha }}
+
+      - name: Record immutable build provenance
+        env:
+          BUILD_DIGEST: ${{ steps.image.outputs.digest }}
+        run: python3 scripts/release/release.py build-manifest --output build-manifest.json
+
+      - name: Publish build provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-manifest-${{ github.run_attempt }}
+          path: build-manifest.json
+          if-no-files-found: error
+          retention-days: 90
