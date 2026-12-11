@@ -225,3 +225,93 @@ test('viewport recalculation has a time budget and stopped sessions stay stopped
   assert.equal(await session.getContext(), null);
   engine.terminate();
 });
+
+test('multi-market Pine requests keep qualified symbols and allow a bounded 32-series macro script', async () => {
+  const seen = [];
+  const provider = {
+    getPineBars: async (symbol) => {
+      seen.push(symbol);
+      return [];
+    }
+  };
+  const gateway = createSeriesGateway(provider, new AbortController().signal);
+  for (let i = 0; i < 32; i++) await gateway('FRED:S' + i, 'W', { limit: 5 });
+  assert.equal(seen.length, 32);
+  assert.equal(seen[0], 'FRED:S0');
+  await assert.rejects(gateway('FRED:EXCESS', 'W', { limit: 5 }), /32/);
+});
+
+test('Pine separates bounded data waiting from its execution budget', async () => {
+  let failure;
+  let model = false;
+  const engine = new LimitedPineEngine(
+    () => ({
+      terminate() {},
+      execute(request, handlers) {
+        request
+          .fetchSeries('FRED:WALCL', 'W', { limit: 5 })
+          .then(() => handlers.onModel({}));
+        return { stop() {} };
+      }
+    }),
+    {
+      timeoutMs: 10,
+      dataTimeoutMs: 200,
+      provider: {
+        getPineBars: async () => {
+          await new Promise((r) => setTimeout(r, 40));
+          return [];
+        }
+      }
+    }
+  );
+  engine.execute(
+    { prepared: { token: { instanceId: 'macro' } }, bars: [], mode: 'static' },
+    {
+      onModel() {
+        model = true;
+      },
+      onError(e) {
+        failure = e;
+      }
+    }
+  );
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(failure, undefined);
+  assert.equal(model, true);
+  engine.terminate();
+});
+
+test('a permanently unavailable data request still terminates its Pine worker', async () => {
+  let failure;
+  const engine = new LimitedPineEngine(
+    () => ({
+      terminate() {},
+      execute(request) {
+        request.fetchSeries('FRED:WALCL', 'W', { limit: 5 });
+        return { stop() {} };
+      }
+    }),
+    {
+      timeoutMs: 10,
+      dataTimeoutMs: 25,
+      provider: { getPineBars: () => new Promise(() => {}) }
+    }
+  );
+  engine.execute(
+    {
+      prepared: { token: { instanceId: 'offline' } },
+      bars: [],
+      mode: 'static'
+    },
+    {
+      onModel() {},
+      onError(e) {
+        failure = e;
+      }
+    }
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  assert.match(failure?.message ?? '', /data.*time|time.*data/i);
+  assert.equal(engine.instances.size, 0);
+});

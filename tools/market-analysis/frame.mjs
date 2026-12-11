@@ -7,10 +7,12 @@ import {
   disposablePineWorker
 } from './execution.mjs';
 import { BUILTIN_INDICATORS } from './indicators.mjs';
+import { DATA_PROVIDERS, DataRpc, UnifiedMarketData } from './market-data.mjs';
 import { BinanceMarketProvider } from './provider.mjs';
 
 let workspace;
 let engine;
+let data;
 let scripts = [];
 let lastStatus = 0;
 let generation = 0;
@@ -24,6 +26,8 @@ const report = (error) => {
     send('error', String(error?.message ?? error).slice(0, 2000));
 };
 
+const dataRpc = new DataRpc(send);
+
 function snapshot() {
   if (!workspace) return;
   const state = workspace.getState();
@@ -36,12 +40,13 @@ function snapshot() {
   );
   send('state', {
     schemaVersion: 1,
+    allowRevised: data?.allowRevised ?? false,
     workspace: state,
     scripts: scripts.filter((entry) => active.has(entry.name))
   });
 }
 
-function start(saved, theme = 'dark') {
+function start(saved, theme = 'dark', allowRevised = false) {
   document.getElementById('loading')?.remove();
   generation++;
   workspace?.destroy();
@@ -59,9 +64,17 @@ function start(saved, theme = 'dark') {
       }
     }
   });
+  data = new UnifiedMarketData({
+    binance: provider,
+    rpc: (action, params) => dataRpc.request(action, params),
+    allowRevised: content?.allowRevised ?? allowRevised,
+    onFeed: (feed) => {
+      if (thisGeneration === generation) send('feed', feed);
+    }
+  });
   engine = new LimitedPineEngine(
     () => disposablePineWorker(PineWorkerEngine, __PINE_WORKER_SOURCE__),
-    { provider }
+    { provider: data }
   );
   const originalExecute = engine.execute.bind(engine);
   engine.execute = (request, handlers) =>
@@ -105,7 +118,15 @@ function start(saved, theme = 'dark') {
       ...entry,
       enabled: false
     })),
-    providers: { binance: () => provider }
+    providers: {
+      binance: () => provider,
+      ...Object.fromEntries(
+        [...DATA_PROVIDERS, 'expr'].map((name) => [
+          name,
+          () => data.provider(name)
+        ])
+      )
+    }
   });
   workspace.on('state:changed', snapshot);
   workspace.on('fullscreen:changed', ({ on }) => send('fullscreen', on));
@@ -129,9 +150,37 @@ addEventListener('message', (event) => {
   )
     return;
   const { type, payload } = event.data;
+  if (type === 'data-result') {
+    dataRpc.receive(payload);
+    return;
+  }
   try {
     if ((type === 'init' && !workspace) || type === 'restore')
-      start(payload?.content, payload?.theme);
+      start(payload?.content, payload?.theme, payload?.allowRevised);
+    if (type === 'symbol' && workspace)
+      workspace.active.setSymbol(String(payload).slice(0, 600));
+    if (type === 'research' && data) {
+      start(
+        {
+          schemaVersion: 1,
+          workspace: workspace.getState(),
+          scripts,
+          allowRevised: payload === true
+        },
+        workspace.getState().theme
+      );
+      snapshot();
+    }
+    if (type === 'refresh-data' && workspace)
+      start(
+        {
+          schemaVersion: 1,
+          workspace: workspace.getState(),
+          scripts,
+          allowRevised: data.allowRevised
+        },
+        payload?.theme
+      );
     if (type === 'theme')
       workspace?.setTheme(payload === 'light' ? 'light' : 'dark');
     if (type === 'fullscreen') workspace?.setFullscreen(payload === true);

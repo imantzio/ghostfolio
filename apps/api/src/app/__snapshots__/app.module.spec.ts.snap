@@ -184,6 +184,22 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [],
     "permission": "accessAdminControl",
   },
+  "DELETE /market-analysis/data/credentials/:provider": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
+  "DELETE /market-analysis/data/import/:id": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
   "DELETE /market-analysis/documents/:id": {
     "guards": [
       "AuthGuard('jwt')",
@@ -697,6 +713,30 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [
       "TransformDataSourceInRequestInterceptor",
     ],
+  },
+  "GET /market-analysis/data/catalog": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
+  "GET /market-analysis/data/credentials": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
+  "GET /market-analysis/data/series": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
   },
   "GET /market-analysis/documents": {
     "guards": [
@@ -1300,6 +1340,14 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "permission": "createActivity",
   },
+  "POST /market-analysis/data/import": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
+  },
   "POST /market-analysis/documents": {
     "guards": [
       "AuthGuard('jwt')",
@@ -1503,6 +1551,14 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "interceptors": [],
     "permission": "accessAdminControl",
+  },
+  "PUT /market-analysis/data/credentials/:provider": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateUserSettings",
   },
   "PUT /market-analysis/documents/:id": {
     "guards": [

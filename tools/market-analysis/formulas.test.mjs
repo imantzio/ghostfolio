@@ -217,3 +217,109 @@ test('exchange metadata resolves the symbol used by weekly Pine indicators', asy
     )
   );
 });
+
+test('real PineTS retains provider identity for dynamic cross-market security calls', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { preserveQualifiedSymbols } = await import('./pine-compat.mjs');
+  const source = await readFile(
+    'node_modules/pinets/dist/pinets.min.browser.es.js',
+    'utf8'
+  );
+  const { PineTS: QualifiedPineTS } = await import(
+    'data:text/javascript;base64,' +
+      Buffer.from(preserveQualifiedSymbols(source)).toString('base64')
+  );
+  const primary = bars(80, () => 100);
+  const seen = [];
+  const provider = {
+    configure() {},
+    getSymbolInfo: async () => ({ tickerid: 'BINANCE:BTCUSDT' }),
+    getMarketData: async (symbol) => {
+      seen.push(symbol);
+      return symbol === 'FRED:VALUE'
+        ? bars(80, () => 2)
+        : symbol === 'BIS:VALUE'
+          ? bars(80, () => 7)
+          : primary;
+    }
+  };
+  const result = await new QualifiedPineTS(
+    provider,
+    'BINANCE:BTCUSDT',
+    'D',
+    80
+  ).run(
+    '//@version=6\nindicator("Cross markets")\ns = input.symbol("FRED:VALUE")\na = request.security(s,"D",close)\nb = request.security("BIS:VALUE","D",close)\nplot(a,"FRED")\nplot(b,"BIS")'
+  );
+  assert.ok(seen.includes('FRED:VALUE'));
+  assert.ok(seen.includes('BIS:VALUE'));
+  assert.equal(last(result, 'FRED'), 2);
+  assert.equal(last(result, 'BIS'), 7);
+});
+
+test('real Pine scalar merging holds released values with gaps_off without moving them earlier', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { preserveQualifiedSymbols } = await import('./pine-compat.mjs');
+  const source = await readFile(
+    'node_modules/pinets/dist/pinets.min.browser.es.js',
+    'utf8'
+  );
+  const { PineTS: ScalarPineTS } = await import(
+    'data:text/javascript;base64,' +
+      Buffer.from(preserveQualifiedSymbols(source)).toString('base64')
+  );
+  const start = Date.UTC(2024, 0, 1);
+  const primary = Array.from({ length: 15 }, (_, i) => ({
+    openTime: start + i * DAY,
+    closeTime: start + (i + 1) * DAY,
+    open: 100,
+    high: 100,
+    low: 100,
+    close: 100,
+    volume: 1
+  }));
+  const released = [
+    {
+      openTime: start + 2 * DAY,
+      closeTime: start + 3 * DAY,
+      open: 20,
+      high: 20,
+      low: 20,
+      close: 20,
+      volume: NaN,
+      __scalarAvailability: true
+    },
+    {
+      openTime: start + 9 * DAY,
+      closeTime: start + 10 * DAY,
+      open: 30,
+      high: 30,
+      low: 30,
+      close: 30,
+      volume: NaN,
+      __scalarAvailability: true
+    }
+  ];
+  const provider = {
+    configure() {},
+    getSymbolInfo: async () => ({ tickerid: 'BINANCE:BTCUSDT' }),
+    getMarketData: async (s) => (s === 'FRED:A' ? released : primary)
+  };
+  const result = await new ScalarPineTS(
+    provider,
+    'BINANCE:BTCUSDT',
+    'D',
+    15
+  ).run(
+    '//@version=6\nindicator("Scalar")\na=request.security("FRED:A","D",close)\nb=request.security("FRED:A","D",close,gaps=barmerge.gaps_on)\nplot(a,"held")\nplot(b,"events")'
+  );
+  const held = result.plots.held.data.map((p) => p.value),
+    events = result.plots.events.data.map((p) => p.value);
+  assert.ok(Number.isNaN(held[0]));
+  assert.ok(Number.isNaN(held[1]));
+  assert.deepEqual(held.slice(2, 9), Array(7).fill(20));
+  assert.deepEqual(held.slice(9), Array(6).fill(30));
+  assert.equal(events[2], 20);
+  assert.equal(events[9], 30);
+  assert.ok(Number.isNaN(events[3]));
+});

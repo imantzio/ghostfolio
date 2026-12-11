@@ -1,3 +1,4 @@
+import { canonicalSymbol } from './market-data.mjs';
 import { normalizeTimeframe } from './provider.mjs';
 
 export function validatePineSource(source) {
@@ -24,13 +25,19 @@ export function validatePineSource(source) {
 }
 
 /** Secondary series use bounded real exchange candles with explicit pre-roll. */
-export function createSeriesGateway(provider, signal) {
+export function createSeriesGateway(
+  provider,
+  signal,
+  { onWaitStart = () => {}, onWaitEnd = () => {} } = {}
+) {
   const series = new Set();
   let outstanding = 0;
   return async (symbol, timeframe, range = {}) => {
     signal.throwIfAborted();
-    const ticker = symbol.replace(/^binance:/i, '');
-    if (!/^[A-Z0-9]{3,30}$/.test(ticker))
+    const ticker = provider.getPineBars
+      ? canonicalSymbol(symbol)
+      : symbol.replace(/^binance:/i, '');
+    if (!provider.getPineBars && !/^[A-Z0-9]{3,30}$/.test(ticker))
       throw new Error(
         'Only Binance spot pairs are supported by request.security'
       );
@@ -75,24 +82,31 @@ export function createSeriesGateway(provider, signal) {
         'Pine secondary series limit: 5,000 candles including warm-up. Narrow the requested date range.'
       );
     series.add(key);
-    if (series.size > 4 || outstanding >= 4)
+    if (series.size > 32 || outstanding >= 8)
       throw new Error(
-        'Pine secondary data limit: four distinct or concurrent series per indicator'
+        'Pine secondary data limit: 32 distinct series and eight concurrent requests per indicator'
       );
     outstanding++;
+    onWaitStart();
     try {
-      const bars = await provider.getBars(ticker, timeframe, {
-        from,
-        to,
-        limit: 5000,
-        signal
-      });
+      const bars = await (provider.getPineBars ?? provider.getBars).call(
+        provider,
+        ticker,
+        timeframe,
+        {
+          from,
+          to,
+          limit: 5000,
+          signal
+        }
+      );
       signal.throwIfAborted();
       if (bars.length > 5000)
         throw new Error('Pine secondary series limit: 5,000 candles');
       return bars;
     } finally {
       outstanding--;
+      onWaitEnd();
     }
   };
 }
@@ -128,7 +142,7 @@ export function disposablePineWorker(PineWorkerEngine, workerSource) {
 export class LimitedPineEngine {
   constructor(
     createEngine,
-    { timeoutMs = 15000, maxSessions = 8, provider } = {}
+    { timeoutMs = 15000, dataTimeoutMs = 45000, maxSessions = 8, provider } = {}
   ) {
     this.language = 'pine';
     this.capabilities = {
@@ -139,6 +153,7 @@ export class LimitedPineEngine {
     };
     this.createEngine = createEngine;
     this.timeoutMs = timeoutMs;
+    this.dataTimeoutMs = dataTimeoutMs;
     this.maxSessions = maxSessions;
     this.provider = provider;
     this.instances = new Map();
@@ -188,11 +203,17 @@ export class LimitedPineEngine {
     };
     this.instances.set(id, instance);
     let timer;
+    let cycleTimer;
+    let waiting = 0;
+    let remaining = this.timeoutMs;
+    let armedAt = 0;
     const active = () =>
       !instance.closed && this.instances.get(id) === instance;
     const disarm = () => {
       clearTimeout(timer);
-      timer = undefined;
+      clearTimeout(cycleTimer);
+      timer = cycleTimer = undefined;
+      remaining = this.timeoutMs;
     };
     const fail = (error) => {
       if (!active()) return;
@@ -200,7 +221,19 @@ export class LimitedPineEngine {
       handlers.onError?.(error);
     };
     const arm = () => {
-      if (!active() || timer) return;
+      if (!active()) return;
+      if (!cycleTimer)
+        cycleTimer = setTimeout(
+          () =>
+            fail(
+              new Error(
+                'Pine data/execution time limit exceeded; worker terminated'
+              )
+            ),
+          this.dataTimeoutMs + this.timeoutMs
+        );
+      if (timer || waiting) return;
+      armedAt = Date.now();
       timer = setTimeout(
         () =>
           fail(
@@ -208,8 +241,21 @@ export class LimitedPineEngine {
               'Pine execution exceeded the time limit; worker terminated. Remove this indicator to recover.'
             )
           ),
-        this.timeoutMs
+        Math.max(1, remaining)
       );
+    };
+    const onWaitStart = () => {
+      waiting++;
+      if (timer) {
+        remaining -= Date.now() - armedAt;
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      arm();
+    };
+    const onWaitEnd = () => {
+      waiting = Math.max(0, waiting - 1);
+      arm();
     };
     instance.stop = disarm;
     if (request.bars.length > 5000) {
@@ -226,7 +272,8 @@ export class LimitedPineEngine {
             ? {
                 fetchSeries: createSeriesGateway(
                   this.provider,
-                  instance.controller.signal
+                  instance.controller.signal,
+                  { onWaitStart, onWaitEnd }
                 )
               }
             : {})

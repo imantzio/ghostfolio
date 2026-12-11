@@ -116,3 +116,45 @@ indicator("My moving average", overlay=true)
 length = input.int(20, "Length", minval=1, maxval=3000)
 plot(ta.sma(close, length), "SMA", color=color.orange, linewidth=2)
 `;
+
+BUILTIN_INDICATORS.push(
+  pine(
+    'US net liquidity (FRED initial releases)',
+    `// Native FRED units: WALCL/WDTGAL millions USD; RRP billions USD.
+fed = request.security("FRED:WALCL", "W", close)
+tga = request.security("FRED:WDTGAL", "W", close)
+rrp = request.security("FRED:RRPONTSYD", "W", close)
+plot((fed * 1e6 - tga * 1e6 - rrp * 1e9) / 1e12, "USD trillions", color=color.orange, linewidth=2)`,
+    false
+  ),
+  pine(
+    'Bitcoin market capitalization (Coin Metrics)',
+    `cap = request.security("COINMETRICS:btc:CapMrktCurUSD", "D", close)
+plot(cap / 1e12, "BTC market cap, USD trillions", color=color.orange, linewidth=2)`,
+    false
+  ),
+  pine(
+    'Eight-bank balance sheets (monthly research)',
+    `// BIS native balances are billions in the stated local currency.
+// Latest revised observations, NOT point-in-time backtest data.
+// Enable latest-revised macro research explicitly. No missing bank is treated as zero.
+us = request.security("BIS:US", "M", close)
+eu = request.security("BIS:XM", "M", close)
+jp = request.security("BIS:JP", "M", close)
+cn = request.security("BIS:CN", "M", close)
+gb = request.security("BIS:GB", "M", close)
+ca = request.security("BIS:CA", "M", close)
+au = request.security("BIS:AU", "M", close)
+nz = request.security("BIS:NZ", "M", close)
+eur = request.security("ECB:EURUSD", "M", close)
+jpy = request.security("ECB:JPYUSD", "M", close)
+cny = request.security("ECB:CNYUSD", "M", close)
+gbp = request.security("ECB:GBPUSD", "M", close)
+cad = request.security("ECB:CADUSD", "M", close)
+aud = request.security("ECB:AUDUSD", "M", close)
+nzd = request.security("ECB:NZDUSD", "M", close)
+gross = (us + eu*eur + jp*jpy + cn*cny + gb*gbp + ca*cad + au*aud + nz*nzd) / 1000
+plot(gross, "Gross balance sheets, USD trillions", color=color.orange, linewidth=2)`,
+    false
+  )
+);

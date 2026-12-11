@@ -5,6 +5,9 @@
       <h1>Market Analysis</h1>
     </div>
     <div class="heading-actions">
+      <button type="button" (click)="feedsOpen = !feedsOpen">
+        {{ feedsOpen ? 'Hide' : 'Show' }} Data feeds
+      </button>
       <button type="button" (click)="toggleTheme()">
         {{ theme === 'dark' ? 'Light theme' : 'Dark theme' }}</button><button
         type="button"
@@ -14,6 +17,15 @@
       </button>
     </div>
   </div>
+  @if (feedsOpen) {
+    <gf-market-analysis-feeds
+      [allowRevised]="allowRevised"
+      [feeds]="feeds"
+      (feedsChanged)="refreshMarketData()"
+      (researchChanged)="setResearchMode($event)"
+      (selectSymbol)="selectMarketSymbol($event)"
+    />
+  }
   <div aria-label="Saved chart layouts" class="layout-bar">
     <label
       >Layouts<select
@@ -195,10 +207,11 @@
       indicators; strategies, imports, fundamental, footprint, seed and
       currency-rate data are unavailable. Other unsupported functions report
       runtime errors. Limits: 64 KiB source, 5,000 candles per requested series,
-      eight simultaneous Pine indicators, 15 seconds per compilation or
-      calculation, and 1 MiB per saved layout. A worker exceeding its time
-      budget is terminated. Use New chart to recover from an invalid saved
-      indicator.
+      eight simultaneous Pine indicators, 15 seconds per compilation or active
+      calculation, a bounded 60-second data/execution cycle, 32 distinct
+      secondary series (eight concurrent requests), and 1 MiB per saved layout.
+      A worker exceeding its time budget is terminated. Use New chart to recover
+      from an invalid saved indicator.
     </p>
     <p>
       Save layout stores asset, timeframe, scale, chart type, drawings and

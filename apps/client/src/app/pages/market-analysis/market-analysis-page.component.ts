@@ -13,6 +13,8 @@ import { StreamLanguage } from '@codemirror/language';
 import { basicSetup, EditorView } from 'codemirror';
 import { firstValueFrom } from 'rxjs';
 
+import { GfMarketAnalysisFeedsComponent } from './market-analysis-feeds.component';
+
 interface AnalysisDocument {
   id: string;
   kind: 'SCRIPT' | 'LAYOUT';
@@ -50,7 +52,7 @@ const pineLanguage = StreamLanguage.define({
 
 @Component({
   host: { class: 'page' },
-  imports: [FormsModule],
+  imports: [FormsModule, GfMarketAnalysisFeedsComponent],
   selector: 'gf-market-analysis-page',
   templateUrl: './market-analysis-page.html',
   styleUrls: ['./market-analysis-page.scss']
@@ -74,6 +76,10 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
   public notice = '';
   public connection = 'Connecting to Binance Spot…';
   public studioOpen = true;
+  public feedsOpen = false;
+  public allowRevised = false;
+  public feeds: any[] = [];
+  private dataRequests = 0;
   public loaded = false;
   public chartFullscreen = false;
   public busy = false;
@@ -94,8 +100,22 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
     )
       return;
     const { type, payload } = event.data;
+    if (type === 'data-request') {
+      void this.handleDataRequest(payload);
+      return;
+    }
+    if (type === 'feed' && payload?.symbol) {
+      this.feeds = [
+        ...this.feeds.filter((feed) => feed.symbol !== payload.symbol),
+        payload
+      ].slice(-40);
+    }
     if (type === 'ready')
-      this.send('init', { theme: this.theme, content: this.layout?.content });
+      this.send('init', {
+        theme: this.theme,
+        content: this.layout?.content,
+        allowRevised: this.allowRevised
+      });
     if (type === 'loaded') this.loaded = true;
     if (type === 'fullscreen') {
       if (payload === true && !this.chartFullscreen)
@@ -107,6 +127,7 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
     }
     if (type === 'state' && payload?.schemaVersion === 1) {
       this.chartState = payload;
+      this.allowRevised = payload.allowRevised === true;
       this.snapshotWaiters.splice(0).forEach((resolve) => resolve(payload));
     }
     if (type === 'error') {
@@ -186,6 +207,73 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
 
   public frameLoaded() {
     this.send('init', { theme: this.theme, content: this.layout?.content });
+  }
+
+  public selectMarketSymbol(symbol: string) {
+    this.send('symbol', symbol.trim());
+  }
+  public setResearchMode(value: boolean) {
+    this.allowRevised = value;
+    this.send('research', value);
+  }
+  public refreshMarketData() {
+    this.send('refresh-data', { theme: this.theme });
+  }
+  private async handleDataRequest(payload: any) {
+    const id = payload?.id;
+    if (
+      !Number.isSafeInteger(id) ||
+      !['catalog', 'series'].includes(payload.action)
+    )
+      return;
+    if (this.dataRequests >= 16) {
+      this.send('data-result', {
+        id,
+        error: 'Market data concurrency limit reached'
+      });
+      return;
+    }
+    const params: Record<string, string> = {};
+    if (payload.action === 'series') {
+      const source = payload.params;
+      if (
+        typeof source?.symbol !== 'string' ||
+        source.symbol.length > 600 ||
+        typeof source.timeframe !== 'string' ||
+        source.timeframe.length > 6
+      ) {
+        this.send('data-result', { id, error: 'Invalid data request' });
+        return;
+      }
+      params.symbol = source.symbol;
+      params.timeframe = source.timeframe;
+      for (const field of ['from', 'to', 'limit']) {
+        if (!Number.isFinite(source[field])) {
+          this.send('data-result', { id, error: 'Invalid data range' });
+          return;
+        }
+        params[field] = String(source[field]);
+      }
+    }
+    this.dataRequests++;
+    try {
+      const result = await firstValueFrom(
+        this.http.get('/api/v1/market-analysis/data/' + payload.action, {
+          params
+        })
+      );
+      if (!this.destroyed) this.send('data-result', { id, result });
+    } catch (error) {
+      if (!this.destroyed)
+        this.send('data-result', {
+          id,
+          error: String(
+            error?.error?.message ?? 'Market data request failed'
+          ).slice(0, 1000)
+        });
+    } finally {
+      this.dataRequests--;
+    }
   }
 
   public toggleTheme() {

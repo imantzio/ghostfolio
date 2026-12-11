@@ -3,6 +3,10 @@ import { copyFile, mkdir, writeFile, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 import { BUILTIN_INDICATORS } from './indicators.mjs';
+import {
+  preserveQualifiedSymbols,
+  preserveScalarMarkers
+} from './pine-compat.mjs';
 
 const target = 'dist/apps/client/assets/market-analysis';
 // Reuse the pinned addon's published worker verbatim. Its supported createWorker
@@ -33,7 +37,11 @@ await build({
   target: ['es2022'],
   minify: true,
   legalComments: 'eof',
-  define: { __PINE_WORKER_SOURCE__: JSON.stringify(workerSource) }
+  define: {
+    __PINE_WORKER_SOURCE__: JSON.stringify(
+      preserveScalarMarkers(preserveQualifiedSymbols(workerSource))
+    )
+  }
 });
 await copyFile('tools/market-analysis/index.html', `${target}/index.html`);
 await writeFile(
