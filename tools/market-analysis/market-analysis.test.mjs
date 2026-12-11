@@ -141,10 +141,15 @@ test('secondary weekly series includes warm-up and rejects oversized requests', 
     }
   };
   const gateway = createSeriesGateway(provider, new AbortController().signal);
-  const to = 1800000000000;
+  const to = Date.UTC(2026, 10, 1);
   await gateway('binance:BTCUSDT', 'W', { from: to - 7 * 86400000, to });
   assert.ok(received.from <= to - 500 * 7 * 86400000);
   assert.equal(received.limit, 5000);
+  await gateway('binance:BTCUSDT', 'W', { from: to - 7 * 86400000, to });
+  assert.ok(
+    received.from <= to - 500 * 7 * 86400000,
+    'second full-history expression lost warm-up'
+  );
   await assert.rejects(gateway('BTCUSDT', '1', { from: 0, to }), /5000|5,000/);
 });
 

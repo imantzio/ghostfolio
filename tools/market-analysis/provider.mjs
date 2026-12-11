@@ -170,6 +170,9 @@ export class BinanceMarketProvider {
       ) || 0.01;
     return {
       ticker,
+      tickerid: `BINANCE:${ticker}`,
+      prefix: 'BINANCE',
+      root: info.baseAsset,
       description: `${info.baseAsset} / ${info.quoteAsset}`,
       type: 'crypto',
       timezone: 'Etc/UTC',

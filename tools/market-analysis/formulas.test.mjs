@@ -95,13 +95,20 @@ test('long-term indicators warm up on minute and hourly views with range-respect
         timeframe,
         5000
       ).run(BUILTIN_INDICATORS.find((item) => item.name === name).script);
-      const plot = Object.values(context.plots).find(
-        (item) => item.data?.length
-      );
-      assert.ok(
-        plot.data.some((point) => Number.isFinite(point.value)),
-        `${name} never warmed up on ${timeframe}`
-      );
+      const titles =
+        name === 'Bull Market Support Band'
+          ? ['Weekly SMA', 'Weekly EMA']
+          : name === 'Pi Cycle Top'
+            ? ['Daily SMA 111', '2 x Daily SMA 350']
+            : ['Weekly SMA'];
+      for (const title of titles) {
+        assert.ok(
+          context.plots[title].data.some((point) =>
+            Number.isFinite(point.value)
+          ),
+          `${name} / ${title} never warmed up on ${timeframe}`
+        );
+      }
     }
   }
 });
@@ -162,4 +169,51 @@ test('every public formula example compiles and executes in actual PineTS', asyn
       .script
   );
   assert.equal(last(average, 'Weekly SMA'), 239.5);
+});
+
+test('exchange metadata resolves the symbol used by weekly Pine indicators', async () => {
+  const { BinanceMarketProvider } = await import('./provider.mjs');
+  const market = new BinanceMarketProvider({
+    pause: async () => {},
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          symbols: [
+            {
+              symbol: 'BTCUSDT',
+              baseAsset: 'BTC',
+              quoteAsset: 'USDT',
+              status: 'TRADING',
+              filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }]
+            }
+          ]
+        })
+      )
+  });
+  const metadata = await market.getSymbolInfo('BTCUSDT');
+  const daily = bars(1600, (i) => 100 + i);
+  const weekly = bars(240, (i) => 100 + i, 7 * DAY);
+  let weeklyRequests = 0;
+  const provider = {
+    configure() {},
+    getSymbolInfo: async () => metadata,
+    getMarketData: async (ticker, timeframe) => {
+      if (/W|w/.test(timeframe)) {
+        assert.equal(ticker, 'BTCUSDT');
+        weeklyRequests++;
+        return weekly;
+      }
+      return daily;
+    }
+  };
+  const context = await new PineTS(provider, 'BTCUSDT', 'D', 1600).run(
+    BUILTIN_INDICATORS.find((item) => item.name === 'Bull Market Support Band')
+      .script
+  );
+  assert.ok(weeklyRequests > 0, 'weekly data was never requested');
+  assert.ok(
+    context.plots['Weekly SMA'].data.some((point) =>
+      Number.isFinite(point.value)
+    )
+  );
 });

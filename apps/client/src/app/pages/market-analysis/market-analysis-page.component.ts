@@ -94,7 +94,8 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
     )
       return;
     const { type, payload } = event.data;
-    if (type === 'ready') this.send('init', { theme: this.theme });
+    if (type === 'ready')
+      this.send('init', { theme: this.theme, content: this.layout?.content });
     if (type === 'loaded') this.loaded = true;
     if (type === 'fullscreen') {
       if (payload === true && !this.chartFullscreen)
@@ -184,7 +185,7 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
   }
 
   public frameLoaded() {
-    this.send('init', { theme: this.theme });
+    this.send('init', { theme: this.theme, content: this.layout?.content });
   }
 
   public toggleTheme() {

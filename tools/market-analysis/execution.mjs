@@ -48,13 +48,18 @@ export function createSeriesGateway(provider, signal) {
       Date.now() + duration
     );
     const key = `${ticker}:${interval}`;
-    const warmup = series.has(key)
-      ? 0
-      : interval === '1w'
+    const historyRequest =
+      range.to !== undefined ||
+      range.from === undefined ||
+      !series.has(key) ||
+      to - range.from > 2 * duration;
+    const warmup = historyRequest
+      ? interval === '1w'
         ? 501
         : interval === '1d'
           ? 1001
-          : 501;
+          : 501
+      : 0;
     const from =
       range.from === undefined
         ? to - duration * Math.min(5000, (range.limit ?? 1500) + warmup)
