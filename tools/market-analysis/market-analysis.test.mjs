@@ -96,6 +96,26 @@ test('bad exchange data produces an error instead of a partial false result', as
   );
 });
 
+test('cancelled chart history does not publish an error status; real failures still do', async () => {
+  const statuses = [];
+  const provider = new BinanceMarketProvider({
+    pause: async () => {},
+    fetchImpl: async () => {
+      throw new Error('market data offline');
+    },
+    onStatus: (status) => statuses.push(status)
+  });
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    provider.getBars('BTCUSDT', 'D', { signal: controller.signal }),
+    { name: 'AbortError' }
+  );
+  assert.deepEqual(statuses, []);
+  await assert.rejects(provider.getBars('BTCUSDT', 'D'), /market data offline/);
+  assert.equal(statuses.at(-1).state, 'error');
+  assert.match(statuses.at(-1).message, /market data offline/);
+});
 test('Pine source gate reports unsupported data features and rejects JavaScript', () => {
   validatePineSource(
     '//@version=6\nindicator("Test")\nplot(ta.sma(close, 20))'

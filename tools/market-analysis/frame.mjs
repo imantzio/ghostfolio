@@ -19,8 +19,10 @@ const send = (type, payload) =>
     { channel: 'ghostfolio-market-analysis', type, payload },
     '*'
   );
-const report = (error) =>
-  send('error', String(error?.message ?? error).slice(0, 2000));
+const report = (error) => {
+  if (error?.name !== 'AbortError')
+    send('error', String(error?.message ?? error).slice(0, 2000));
+};
 
 function snapshot() {
   if (!workspace) return;

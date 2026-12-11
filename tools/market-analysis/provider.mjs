@@ -244,12 +244,14 @@ export class BinanceMarketProvider {
       });
       return bars;
     } catch (error) {
-      this.onStatus({
-        state: 'error',
-        ticker,
-        timeframe,
-        message: error.message
-      });
+      // Switching layouts/timeframes cancels obsolete history requests.
+      if (error?.name !== 'AbortError')
+        this.onStatus({
+          state: 'error',
+          ticker,
+          timeframe,
+          message: error.message
+        });
       throw error;
     }
   }
