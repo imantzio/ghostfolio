@@ -1,5 +1,27 @@
 # QA release preparation
 
+## Operator shortcut on the Pi
+
+After the existing QA deployment command finishes and you have tested login,
+portfolio, Market Analysis, saved documents and cancellation, run:
+
+```sh
+python3 scripts/release/prepare-qa-release.py --build-run-id <successful-QA-CI-run-ID> --accept-qa --publish
+```
+
+Run this from a clean, current `main` tooling checkout on the Pi, with the existing
+operator GitHub CLI authentication and Docker access. It checks that the build's
+immutable digest is actually installed in QA, records current production,
+registers a hash-named candidate on `main`, waits for candidate preparation,
+verifies its immutable artifact and opens a protected production promotion run.
+It prints the exact approval URL. It never directly deploys or migrates a database.
+
+`--accept-qa` is your explicit acceptance of the listed tests, not an automated
+claim that the script ran them. Omit `--publish` for a read-only preview. An already
+live candidate is refused. If interrupted after dispatch, inspect Actions before
+retrying; never create competing approvals blindly. The detailed preparation
+steps below remain available for operators who want to inspect each input.
+
 This toolkit prepares and validates an exact QA candidate and includes the future
 approval-aware promotion command. **Production is disabled until a separately
 authorized bootstrap and rehearsal.** Nothing here installs software, creates
