@@ -1,0 +1,194 @@
+name: Release tested QA candidate
+run-name: ${{ inputs.operation }} candidate ${{ inputs.candidate_sha256 }} from ${{ inputs.candidate_run_id }}/${{ inputs.candidate_artifact_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Publish a reviewed candidate or request its promotion
+        type: choice
+        options: [prepare, probe, promote]
+        default: prepare
+        required: true
+      candidate_path:
+        description: 'Prepare only: releases/candidates/<SHA256>.json committed on main'
+        type: string
+      candidate_run_id:
+        description: 'Promote only: successful prepare workflow run ID'
+        type: string
+      candidate_artifact_id:
+        description: 'Promote only: qa-candidate artifact ID from that run'
+        type: string
+      candidate_sha256:
+        description: 'Promote only: candidate SHA256 printed during preparation'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-tooling:
+    if: github.repository == 'imantzio/ghostfolio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test release validation and isolated shell helpers
+        run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: Check shell syntax without execution
+        run: for script in scripts/release/pi/*.sh; do bash -n "$script"; done
+
+  prepare:
+    if: inputs.operation == 'prepare'
+    needs: verify-tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate reviewed candidate and current CI provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_PATH: ${{ inputs.candidate_path }}
+        run: python3 scripts/release/release.py publish-candidate --path "$CANDIDATE_PATH" --output candidate.json
+      - name: Publish immutable candidate
+        id: candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-candidate
+          path: candidate.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Report candidate location
+        env:
+          ARTIFACT_ID: ${{ steps.candidate.outputs.artifact-id }}
+        run: |
+          echo "Candidate run: $GITHUB_RUN_ID; artifact: $ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json; print(json.dumps(json.load(open("candidate.json")), indent=2))' >> "$GITHUB_STEP_SUMMARY"
+          echo "Preparation does not deploy production. See the candidate SHA256 in the validation step." >> "$GITHUB_STEP_SUMMARY"
+
+  probe:
+    if: inputs.operation == 'probe'
+    needs: verify-tooling
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Connect ephemeral runner to the private tailnet
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.RELEASE_TAILSCALE_CLIENT_ID }}
+          oauth-secret: ${{ secrets.RELEASE_TAILSCALE_CLIENT_SECRET }}
+          tags: tag:ghostfolio-release
+      - name: Verify the runner reaches only the Pi SSH deployment port
+        env:
+          RELEASE_SSH_HOST: ${{ vars.RELEASE_SSH_HOST }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import socket
+          host = os.environ['RELEASE_SSH_HOST']
+          with socket.create_connection((host, 22), timeout=10):
+              print('Configured Pi TCP 22 is reachable')
+          for port in (3333, 3334):
+              try:
+                  connection = socket.create_connection((host, port), timeout=5)
+              except OSError as error:
+                  print(f'Configured Pi TCP {port} is unreachable ({type(error).__name__})')
+              else:
+                  connection.close()
+                  raise SystemExit(f'Private-network policy is too broad: Pi TCP {port} is reachable')
+          PY
+      - name: Read-only backend connectivity probe
+        env:
+          RELEASE_SSH_HOST: ${{ vars.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ vars.RELEASE_SSH_USER }}
+          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+        run: python3 scripts/release/ssh-promote.py --probe --output backend-probe.json
+      - name: Report backend protocol and arming state
+        run: cat backend-probe.json >> "$GITHUB_STEP_SUMMARY"
+
+  validate-promotion:
+    if: inputs.operation == 'promote'
+    needs: verify-tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a fresh release dispatch
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            echo 'Release reruns cannot reuse previous approval. Create a fresh workflow dispatch.' >&2
+            exit 1
+          fi
+      - name: Fetch exact candidate and verify CI provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact_id }}
+          CANDIDATE_HASH: ${{ inputs.candidate_sha256 }}
+        run: |
+          python3 scripts/release/release.py fetch-candidate --run-id "$CANDIDATE_RUN" --artifact-id "$CANDIDATE_ARTIFACT" --sha256 "$CANDIDATE_HASH" --output candidate.json
+          cat candidate.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Require explicit enablement
+        env:
+          ARMED: ${{ vars.GHOSTFOLIO_PRODUCTION_ARMED }}
+        run: |
+          if [ "$ARMED" != true ]; then
+            echo 'Production is disabled. Bootstrap and recovery rehearsal require separate authorization.' >&2
+            exit 1
+          fi
+
+  approved-promotion:
+    permissions:
+      contents: write
+      actions: read
+    needs: validate-promotion
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: ghostfolio-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revalidate exact candidate after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact_id }}
+          CANDIDATE_HASH: ${{ inputs.candidate_sha256 }}
+        run: python3 scripts/release/release.py fetch-candidate --run-id "$CANDIDATE_RUN" --artifact-id "$CANDIDATE_ARTIFACT" --sha256 "$CANDIDATE_HASH" --output candidate.json
+      - name: Require backend bootstrap configuration
+        env:
+          GHOSTFOLIO_PRODUCTION_ARMED: ${{ vars.GHOSTFOLIO_PRODUCTION_ARMED }}
+          GHOSTFOLIO_BACKEND_PROTOCOL: ${{ vars.GHOSTFOLIO_BACKEND_PROTOCOL }}
+        run: python3 scripts/release/release.py backend-gate
+      - name: Connect ephemeral runner to the existing private tailnet
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.RELEASE_TAILSCALE_CLIENT_ID }}
+          oauth-secret: ${{ secrets.RELEASE_TAILSCALE_CLIENT_SECRET }}
+          tags: tag:ghostfolio-release
+      - name: Promote exact candidate through restricted SSH command
+        env:
+          GHOSTFOLIO_PRODUCTION_ARMED: ${{ vars.GHOSTFOLIO_PRODUCTION_ARMED }}
+          GHOSTFOLIO_BACKEND_PROTOCOL: ${{ vars.GHOSTFOLIO_BACKEND_PROTOCOL }}
+          RELEASE_SSH_HOST: ${{ vars.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ vars.RELEASE_SSH_USER }}
+          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact_id }}
+          CANDIDATE_HASH: ${{ inputs.candidate_sha256 }}
+        run: python3 scripts/release/ssh-promote.py --candidate candidate.json --candidate-run "$CANDIDATE_RUN" --candidate-artifact "$CANDIDATE_ARTIFACT" --sha256 "$CANDIDATE_HASH" --output production-result.json
+      - name: Retain deployment result
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-result-${{ github.run_attempt }}
+          path: production-result.json
+          if-no-files-found: error
+      - name: Advance production source after successful deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_HASH: ${{ inputs.candidate_sha256 }}
+        run: python3 scripts/release/release.py promote-branch --candidate candidate.json --result production-result.json --sha256 "$CANDIDATE_HASH"
+      - name: Report successful release
+        run: cat production-result.json >> "$GITHUB_STEP_SUMMARY"
