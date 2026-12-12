@@ -49,6 +49,22 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(release.read_json(output.read_bytes()), response)
             self.assertFalse(paths[0].exists())
 
+    def test_read_only_probe_uses_no_arming_gate_or_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'probe.json'
+            environment = {'RELEASE_SSH_HOST': '100.81.41.77', 'RELEASE_SSH_USER': 'release',
+                           'RELEASE_SSH_KEY': '-----BEGIN OPENSSH PRIVATE KEY-----fixture',
+                           'RELEASE_SSH_KNOWN_HOSTS': '100.81.41.77 ssh-ed25519 fixture'}
+            response = {'protocol': 1, 'armed': False, 'toolkit_sha256': 'a' * 64}
+            def ssh(args, **kwargs):
+                self.assertEqual(args[-1], 'ghostfolio-release-probe')
+                self.assertEqual(kwargs['input'], b'')
+                self.assertIn('StrictHostKeyChecking=yes', args)
+                return subprocess.CompletedProcess(args, 0, release.canonical(response), b'')
+            with patch.dict(os.environ, environment), patch('sys.argv', ['ssh-promote.py', '--probe', '--output', str(output)]), patch.object(client.subprocess, 'run', side_effect=ssh), patch.object(client.release, 'require_backend', side_effect=AssertionError('probe entered apply gate')), patch('builtins.print'):
+                client.main()
+            self.assertEqual(release.read_json(output.read_bytes()), response)
+
     def test_source_ready_flag_is_explicit(self):
         release.require_backend('true', '1')
         for armed, protocol in (('', '1'), ('false', '1'), ('true', ''), ('true', '2')):

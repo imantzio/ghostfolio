@@ -145,6 +145,20 @@ class ShellTests(unittest.TestCase):
             self.assertFalse((root / 'backups').exists())
             self.assertFalse((kit / 'state' / 'production').exists())
 
+    def test_root_protected_explicit_paths_keep_the_real_compose_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kit = self.fixture(root)
+            trusted = root / 'opt' / 'ghostfolio-release'
+            trusted.mkdir(parents=True)
+            (trusted / 'production-common.sh').write_bytes((kit / 'production-common.sh').read_bytes())
+            paths = trusted / 'production-paths.env'
+            paths.write_text('ROOT="' + str(root) + '"\nSOURCE_DIR="' + str(root / 'source') + '"\nBACKUP_DIR="' + str(root / 'backups') + '"\nSTAGING_DB_CONTAINER=ghostfolio-staging-postgres\nPRODUCTION_STATE_DIR="' + str(kit / 'state' / 'production') + '"\n')
+            before = self.snapshot(root)
+            result = subprocess.run(['bash', '-c', 'source "$1"; printf "%s\\n" "$ROOT" "$STATE"', 'test', str(trusted / 'production-common.sh')], check=True, capture_output=True)
+            self.assertEqual(result.stdout.decode().splitlines(), [str(root), str(kit / 'state' / 'production')])
+            self.assertEqual(self.snapshot(root), before)
+
     def test_existing_early_snapshot_survives_image_setting_change(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

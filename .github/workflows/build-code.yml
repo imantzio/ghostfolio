@@ -15,7 +15,7 @@ jobs:
       - name: Test release tooling offline
         run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
       - name: Check release shell syntax
-        run: bash -n scripts/release/pi/production-common.sh && bash -n scripts/release/pi/production-deploy.sh && bash -n scripts/release/pi/production-recovery.sh
+        run: for script in scripts/release/pi/*.sh; do bash -n "$script"; done
 
   build:
     runs-on: ubuntu-latest

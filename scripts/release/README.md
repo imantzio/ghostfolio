@@ -60,14 +60,14 @@ The hash covers canonical JSON, so formatting alone does not change it.
 Review and commit only that candidate record together with the approved release
 source changes. Make the release workflow and reviewed candidate available on
 `main` through the repository's normal review process. This does not move the
-`production` branch. In Actions, run **Release tested QA candidate Ã¢â€ â€™ prepare** with
+`production` branch. In Actions, run **Release tested QA candidate -> prepare** with
 the committed candidate path. The successful run publishes `qa-candidate`; retain
 its run ID, artifact ID and candidate SHA256. These identify one immutable artifact;
 no moving image tag or arbitrary image input is accepted by promotion.
 
 ## Promotion after bootstrap
 
-**Release tested QA candidate â†’ promote** accepts those three identifiers. It
+**Release tested QA candidate -> promote** accepts those three identifiers. It
 checks the candidate publisher, exact candidate hash and current CI provenance.
 It fails before requesting approval while `GHOSTFOLIO_PRODUCTION_ARMED` is absent.
 After explicit enablement, its protected `production` job requests approval,
@@ -102,7 +102,7 @@ an ordinary connection loss can finish locally; operators must inspect durable
 state before retrying. Dry runs perform read-only checks without lock/state,
 permission or service changes.
 
-## Bootstrap prerequisites â€” not performed by this change
+## Bootstrap prerequisites - not performed by this change
 
 Configure the GitHub `production` environment with `imantzio` required, administrator
 bypass disabled, and only the `main` branch permitted. A sole operator needs
@@ -144,13 +144,13 @@ The private rehearsal record must contain `status: "passed"` and the exact
 installed backend/common/candidate-validator code invalidates this binding. No
 record or arm switch is generated automatically by this source change.
 
-Use a new restricted SSH key. Its authorized-key entry must force the fixed
-Python backend command with `--apply`, disable shell/PTY/forwarding and ignore
-caller command text. Do not reuse the operator's SSH key. A representative entry
+Use a new restricted SSH key. Its authorized-key entry must force the root-owned
+release dispatcher, disable shell/PTY/forwarding and accept only the two exact
+commands described below. Do not reuse the operator's SSH key. A representative entry
 for later operator review is:
 
 ```text
-restrict,command="/usr/bin/python3 /absolute/kit/approved-release.py --apply" ssh-ed25519 <dedicated-release-public-key>
+restrict,command="/usr/local/sbin/ghostfolio-release-dispatch" ssh-ed25519 <dedicated-release-public-key>
 ```
 
 Configure tailnet OAuth access for an ephemeral `tag:ghostfolio-release` runner,
@@ -173,3 +173,27 @@ early recovery metadata on migration failure and no automatic database restore.
 On Linux they additionally use isolated shell fixtures. The quick Linux test job
 in `build-code.yml` must pass before publishing an ARM64 staging image. These tests
 do not replace the required live recovery rehearsal.
+
+## Protected installation and connectivity probe
+
+For the installed backend, code and parent directories live under root-owned
+`/opt/ghostfolio-release`. A root-owned `production-paths.env` explicitly sets the
+existing Compose root, source checkout, backup directory and shared production
+state path; installation location never changes the Compose project. The installed
+dispatcher wrappers are also covered by `toolkit_sha256`.
+
+The dedicated SSH account has no Docker group and cannot modify backend code,
+configuration or authorized keys. The forced dispatcher accepts exactly `promote`
+and `ghostfolio-release-probe`; fixed sudo commands select the corresponding
+backend mode. The read-only probe reports protocol, armed state and toolkit hash,
+without reading credentials, verifying approval or entering the engine.
+
+The workflow's `probe` operation uses the same protected environment, private
+runner connection and pinned SSH key as promotion, but invokes only this probe.
+It works while production is disarmed and is the connectivity check before
+arming. It does not prepare a candidate or change production services.
+
+The runner probe also checks only the configured Pi: TCP 22 must connect and TCP
+3333/3334 must not connect. A closed or loopback-bound port alone is not proof of
+an ACL restriction; the QA port is the meaningful denial test while QA is listening
+on the tailnet. Confirm that endpoint is running when interpreting the result.

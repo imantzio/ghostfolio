@@ -7,7 +7,7 @@ on:
       operation:
         description: Publish a reviewed candidate or request its promotion
         type: choice
-        options: [prepare, promote]
+        options: [prepare, probe, promote]
         default: prepare
         required: true
       candidate_path:
@@ -36,7 +36,7 @@ jobs:
       - name: Test release validation and isolated shell helpers
         run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
       - name: Check shell syntax without execution
-        run: bash -n scripts/release/pi/production-common.sh && bash -n scripts/release/pi/production-deploy.sh && bash -n scripts/release/pi/production-recovery.sh
+        run: for script in scripts/release/pi/*.sh; do bash -n "$script"; done
 
   prepare:
     if: inputs.operation == 'prepare'
@@ -64,6 +64,48 @@ jobs:
           echo "Candidate run: $GITHUB_RUN_ID; artifact: $ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
           python3 -c 'import json; print(json.dumps(json.load(open("candidate.json")), indent=2))' >> "$GITHUB_STEP_SUMMARY"
           echo "Preparation does not deploy production. See the candidate SHA256 in the validation step." >> "$GITHUB_STEP_SUMMARY"
+
+  probe:
+    if: inputs.operation == 'probe'
+    needs: verify-tooling
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Connect ephemeral runner to the private tailnet
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.RELEASE_TAILSCALE_CLIENT_ID }}
+          oauth-secret: ${{ secrets.RELEASE_TAILSCALE_CLIENT_SECRET }}
+          tags: tag:ghostfolio-release
+      - name: Verify the runner reaches only the Pi SSH deployment port
+        env:
+          RELEASE_SSH_HOST: ${{ vars.RELEASE_SSH_HOST }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import socket
+          host = os.environ['RELEASE_SSH_HOST']
+          with socket.create_connection((host, 22), timeout=10):
+              print('Configured Pi TCP 22 is reachable')
+          for port in (3333, 3334):
+              try:
+                  connection = socket.create_connection((host, port), timeout=5)
+              except OSError as error:
+                  print(f'Configured Pi TCP {port} is unreachable ({type(error).__name__})')
+              else:
+                  connection.close()
+                  raise SystemExit(f'Private-network policy is too broad: Pi TCP {port} is reachable')
+          PY
+      - name: Read-only backend connectivity probe
+        env:
+          RELEASE_SSH_HOST: ${{ vars.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ vars.RELEASE_SSH_USER }}
+          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+        run: python3 scripts/release/ssh-promote.py --probe --output backend-probe.json
+      - name: Report backend protocol and arming state
+        run: cat backend-probe.json >> "$GITHUB_STEP_SUMMARY"
 
   validate-promotion:
     if: inputs.operation == 'promote'

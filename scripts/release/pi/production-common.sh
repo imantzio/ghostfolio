@@ -2,10 +2,15 @@
 set -Eeuo pipefail
 umask 077
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$HERE/../.." && pwd)"
-source "$HERE/deploy.env"
-: "${BACKUP_DIR:?}" "${SOURCE_DIR:?}" "${STAGING_DB_CONTAINER:?}"
-STATE="$HERE/state/production"
+if [[ -f "$HERE/production-paths.env" ]]; then
+  # Root-protected explicit paths support installation outside the Compose tree.
+  source "$HERE/production-paths.env"
+else
+  ROOT="$(cd "$HERE/../.." && pwd)"
+  source "$HERE/deploy.env"
+fi
+: "${ROOT:?}" "${BACKUP_DIR:?}" "${SOURCE_DIR:?}" "${STAGING_DB_CONTAINER:?}"
+STATE="${PRODUCTION_STATE_DIR:-$HERE/state/production}"
 COMPOSE=(docker compose --env-file .env.pi --env-file config/releases.env -f compose.pi.yaml)
 PROD_CONTAINER=smart-house-pi-ghostfolio
 PROD_DB=smart-house-pi-postgres

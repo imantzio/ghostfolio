@@ -135,9 +135,9 @@ class Engine:
         return {row['Names']: row['ID'] for row in map(json.loads, rows.splitlines())
                 if row['Names'] != 'smart-house-pi-ghostfolio'}
 
-    def preflight(self, candidate, root, source):
-        current_record = self.common.parent / 'state' / 'production' / 'current.json'
-        source_sha = release.read_json(current_record.read_bytes())['source_sha'] if current_record.exists() else self.commands(['git', '-C', str(source), 'rev-parse', 'production'])
+    def preflight(self, candidate, root, source, state):
+        current_record = state / 'current.json'
+        source_sha = release.read_json(current_record.read_bytes())['source_sha'] if current_record.exists() else self.commands(['git', '-c', 'safe.directory=' + str(source), '-C', str(source), 'rev-parse', 'production'])
         current = {'source_sha': source_sha, 'image': self.inspect('{{.Config.Image}}')}
         release.validate_current_production(candidate, current)
         require(self.inspect('{{.State.Health.Status}}') == 'healthy', 'Production must start healthy')
@@ -152,14 +152,14 @@ class Engine:
         paths = self.helper('read_paths').splitlines()
         require(len(paths) == 4 and all(Path(p).is_absolute() for p in paths), 'Invalid deployment paths')
         root, state, backups, source = map(lambda value: Path(value).resolve(), paths)
-        require(state == self.common.parent / 'state' / 'production' or self.commands is not command, 'Unexpected production state directory')
-        self.preflight(candidate, root, source)
+        require(state == root / 'deploy' / 'ghostfolio' / 'state' / 'production' or self.commands is not command, 'Unexpected production state directory')
+        self.preflight(candidate, root, source, state)
         if not apply:
             return {'status': 'dry_run', 'candidate_sha256': authorization['candidate_sha256']}
         require(backups.is_dir() and shutil.disk_usage(backups).free >= 1024 ** 3, 'Backup directory missing or less than 1 GiB free')
         with production_lock(state):
             require(not (state / 'active.json').exists(), 'An unfinished release requires manual review')
-            self.preflight(candidate, root, source)
+            self.preflight(candidate, root, source, state)
             nonce = str(authorization['run_id']) + '-' + str(authorization['run_attempt'])
             # Keep the legacy recovery record filename shape; approval identity is deterministic.
             release_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + nonce.replace('-', '')
@@ -244,7 +244,13 @@ class Engine:
 
 def toolkit_hash():
     digest = hashlib.sha256()
-    for path in (UTILITY, HERE / 'approved-release.py', HERE / 'production-common.sh'):
+    paths = [UTILITY, HERE / 'approved-release.py', HERE / 'production-common.sh']
+    if (HERE / 'production-paths.env').is_file():
+        paths.append(HERE / 'production-paths.env')
+    for wrapper in (Path('/usr/local/sbin/ghostfolio-release-dispatch'), Path('/usr/local/sbin/ghostfolio-approved-release')):
+        if wrapper.is_file():
+            paths.append(wrapper)
+    for path in paths:
         digest.update(path.name.encode() + b'\0' + path.read_bytes())
     return digest.hexdigest()
 
@@ -302,7 +308,9 @@ def handle_request(request, engine, apply):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, default=HERE / 'approved-release-config.json')
-    parser.add_argument('--apply', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true')
+    mode.add_argument('--probe', action='store_true')
     parser.add_argument('--toolkit-sha256', action='store_true')
     args = parser.parse_args()
     if args.toolkit_sha256:
@@ -310,6 +318,9 @@ def main():
         return
     config = private_json(args.config)
     require(config.get('schema_version') == 1, 'Unknown backend configuration')
+    if args.probe:
+        print(json.dumps({'protocol': 1, 'armed': config.get('armed') is True, 'toolkit_sha256': toolkit_hash()}))
+        return
     if args.apply:
         require(config.get('armed') is True, 'Production backend is not armed')
         rehearsal = private_json(Path(config['rehearsal_record']))

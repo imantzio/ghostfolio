@@ -112,6 +112,20 @@ class BackendTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'fresh workflow dispatch'):
                 backend.verify_authorization(rerun)
 
+    def test_read_only_probe_never_reads_tokens_or_reaches_apply(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'config.json'
+            config.write_text('{"schema_version":1,"armed":false}')
+            config.chmod(0o600)
+            output = io.StringIO()
+            with patch('sys.argv', ['approved-release.py', '--probe', '--config', str(config)]), patch.object(backend, 'handle_request') as handle, patch.object(backend, 'private_text', side_effect=AssertionError('probe read a token')), contextlib.redirect_stdout(output):
+                backend.main()
+                handle.assert_not_called()
+            self.assertEqual(json.loads(output.getvalue())['armed'], False)
+            self.assertEqual(json.loads(output.getvalue())['protocol'], 1)
+
     def test_valid_authorization(self):
         with patch.object(backend.release, 'api', side_effect=github):
             backend.verify_authorization(request())
@@ -125,6 +139,16 @@ class BackendTests(unittest.TestCase):
             self.assertEqual({str(p): p.read_bytes() for p in root.rglob('*') if p.is_file()}, before)
             self.assertFalse((root / 'state').exists())
             self.assertFalse(any(' stop ' in ' '.join(c) for c in commands.calls))
+
+    def test_root_backend_trusts_only_the_configured_source_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            engine, commands = self.fixture(root)
+            engine.execute(candidate(), request(), apply=False)
+            git = next(args for args in commands.calls if args[0] == 'git')
+            self.assertIn('safe.directory=' + str((root / 'source').resolve()), git)
+            self.assertNotIn('--global', git)
+            self.assertNotIn('safe.directory=*', git)
 
     def test_stale_image_fails_before_stop(self):
         with tempfile.TemporaryDirectory() as directory:
