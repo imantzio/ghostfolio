@@ -1,5 +1,5 @@
 name: Release tested QA candidate
-run-name: ${{ inputs.operation }} candidate ${{ inputs.candidate_sha256 }} from ${{ inputs.candidate_run_id }}/${{ inputs.candidate_artifact_id }}
+run-name: ${{ inputs.operation }} candidate ${{ inputs.operation == 'prepare' && inputs.candidate_path || inputs.candidate_sha256 }} from ${{ inputs.candidate_run_id }}/${{ inputs.candidate_artifact_id }}
 
 on:
   workflow_dispatch:
