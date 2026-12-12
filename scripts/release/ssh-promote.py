@@ -8,6 +8,16 @@ import tempfile
 import release
 
 
+def failure_message(stderr):
+    # This prefix comes from the pinned backend's bounded, credential-free errors.
+    # Do not publish arbitrary SSH, subprocess, or traceback diagnostics.
+    for line in stderr.decode('utf-8', errors='replace').splitlines():
+        if line.startswith('Release refused: '):
+            reason = ''.join(c for c in line[len('Release refused: '):] if 32 <= ord(c) < 127)[:400]
+            return 'Production backend rejected release: ' + reason
+    return 'Release command failed or disconnected; inspect durable Pi state before retrying'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--probe', action='store_true')
@@ -45,7 +55,7 @@ def main():
                                  '-o', 'UserKnownHostsFile=' + str(hosts), '-o', 'ClearAllForwardings=yes',
                                  '-o', 'ConnectTimeout=20', user + '@' + host, 'ghostfolio-release-probe' if args.probe else 'promote'],
                                 input=b'' if args.probe else release.canonical(request), capture_output=True, timeout=1800)
-        release.require(result.returncode == 0, 'Release command failed or disconnected; inspect durable Pi state before retrying')
+        release.require(result.returncode == 0, failure_message(result.stderr))
     response = release.read_json(result.stdout)
     if args.probe:
         release.require(response.get('protocol') == 1 and type(response.get('armed')) is bool and release.matches(release.HASH, response.get('toolkit_sha256')), 'Invalid read-only probe response')
