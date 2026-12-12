@@ -13,6 +13,16 @@ SPEC.loader.exec_module(client)
 
 
 class TransportTests(unittest.TestCase):
+    def test_backend_rejection_is_reported_without_unrelated_stderr(self):
+        stderr = b'private unrelated diagnostics\nRelease refused: Production environment approval is missing\n'
+        self.assertEqual(client.failure_message(stderr),
+                         'Production backend rejected release: Production environment approval is missing')
+        self.assertNotIn('private unrelated', client.failure_message(stderr))
+
+    def test_unknown_ssh_failure_does_not_expose_raw_stderr(self):
+        self.assertEqual(client.failure_message(b'unknown private SSH diagnostic'),
+                         'Release command failed or disconnected; inspect durable Pi state before retrying')
+
     def test_pinned_host_stdin_authorization_and_result_binding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
