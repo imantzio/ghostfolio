@@ -197,3 +197,17 @@ The runner probe also checks only the configured Pi: TCP 22 must connect and TCP
 3333/3334 must not connect. A closed or loopback-bound port alone is not proof of
 an ACL restriction; the QA port is the meaningful denial test while QA is listening
 on the tailnet. Confirm that endpoint is running when interpreting the result.
+
+Source promotion uses a separate production-environment secret,
+`RELEASE_SOURCE_PROMOTION_TOKEN`: a fine-grained GitHub token restricted to this
+repository with Contents read/write and Workflows write permission. This supports
+fast-forwarding a candidate that also changes workflow files. The built-in
+`GITHUB_TOKEN` does not provide that workflow permission. The Pi's read credential
+remains separate. Renew this environment secret before its configured expiry.
+
+Both `probe` and the approved promotion job require the source token and verify
+its GitHub read access. Promotion checks it before changing the application.
+That read check detects missing, expired or invalid credentials; the configured
+write permissions are still required for the final branch update. If that final
+update fails after the application succeeds, do not redeploy: inspect the saved
+production result and repair only the source ref by a verified non-force update.
