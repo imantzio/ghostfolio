@@ -193,16 +193,24 @@ function sampleScalar(points, timeframe) {
 }
 
 export class UnifiedMarketData {
-  constructor({ binance, rpc, onFeed = () => {}, allowRevised = false }) {
+  constructor({
+    binance,
+    rpc,
+    onFeed = () => {},
+    onStatus = () => {},
+    allowRevised = false
+  }) {
     this.binance = binance;
     this.rpc = rpc;
     this.onFeed = onFeed;
+    this.onStatus = onStatus;
     this.allowRevised = allowRevised;
     this.cache = new Map();
     this.inflight = new Map();
     this.networkActive = 0;
     this.networkQueue = [];
     this.metadata = new Map();
+    this.statuses = new Map();
     this.catalogPromise = undefined;
   }
   async catalog() {
@@ -312,6 +320,7 @@ export class UnifiedMarketData {
             )
               throw Error('Invalid market data response');
             this.metadata.set(symbol, result.instrument);
+            this.statuses.set(symbol, result.status);
             this.onFeed({
               symbol,
               instrument: result.instrument,
@@ -393,8 +402,38 @@ export class UnifiedMarketData {
             type: i.type
           })),
       getSymbolInfo: (ticker) => this.getSymbolInfo(name + ':' + ticker),
-      getBars: (ticker, timeframe, range) =>
-        this.getBars(name + ':' + ticker, timeframe, range)
+      getBars: async (ticker, timeframe, range) => {
+        const symbol = canonicalSymbol(name + ':' + ticker);
+        this.onStatus({
+          state: 'loading',
+          symbol,
+          timeframe,
+          provider: name.toUpperCase()
+        });
+        try {
+          const bars = await this.getBars(symbol, timeframe, range);
+          this.onStatus({
+            ...this.statuses.get(symbol),
+            state: bars.length
+              ? (this.statuses.get(symbol)?.state ?? 'historical')
+              : 'missing',
+            symbol,
+            timeframe,
+            provider: this.metadata.get(symbol)?.source ?? name.toUpperCase()
+          });
+          return bars;
+        } catch (error) {
+          if (error?.name !== 'AbortError')
+            this.onStatus({
+              state: 'error',
+              symbol,
+              timeframe,
+              provider: name.toUpperCase(),
+              message: error.message
+            });
+          throw error;
+        }
+      }
     };
   }
   async expression(source, timeframe, range, pine) {

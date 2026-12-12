@@ -223,3 +223,18 @@ test('cold multi-feed expressions queue below the backend concurrency budget', a
   });
   assert.ok(peak <= 2, 'provider requests exceeded the shared queue');
 });
+
+test('a primary backend chart reports the actual stale feed state', async () => {
+  const statuses = [];
+  const feed = new UnifiedMarketData({
+    binance: {},
+    onStatus: (s) => statuses.push(s),
+    rpc: async () => ({
+      ...response('BIS:US', [{ time: 20, value: 1 }], false),
+      status: { state: 'stale', message: 'No recent release' }
+    })
+  });
+  await feed.provider('bis').getBars('US', 'M', { from: 0, to: 50 * DAY });
+  assert.equal(statuses.at(-1).state, 'stale');
+  assert.equal(statuses.at(-1).provider, 'fixture');
+});

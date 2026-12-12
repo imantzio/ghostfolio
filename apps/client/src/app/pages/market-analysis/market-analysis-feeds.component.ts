@@ -15,7 +15,7 @@ import { firstValueFrom } from 'rxjs';
   imports: [FormsModule],
   template: ` <section aria-label="Market data feeds" class="feeds">
     <h2>Market data</h2>
-    <form class="row" (ngSubmit)="search()">
+    <form class="feed-controls" (ngSubmit)="search()">
       <label
         >Instrument or expression<input
           aria-label="Market symbol or expression"
@@ -34,9 +34,9 @@ import { firstValueFrom } from 'rxjs';
       </button>
     </form>
     <p>
-      Qualified symbols work in charts and Pine request.security(). Expressions
-      use + − × ÷ and parentheses; currencies and units are not converted
-      automatically.
+      Use provider-qualified names such as FRED:WALCL. Pine indicators can
+      request these feeds with request.security(). Expressions use + − × ÷ and
+      parentheses; currencies and units are not converted automatically.
     </p>
     <div class="results">
       @for (item of instruments; track item.symbol) {
@@ -67,7 +67,7 @@ import { firstValueFrom } from 'rxjs';
         Saved privately for your account and encrypted on the server. Keys are
         never sent to the chart frame.
       </p>
-      <div class="row">
+      <div class="feed-controls">
         <label
           >Provider<select [(ngModel)]="provider">
             <option value="fred">FRED</option>
@@ -115,7 +115,7 @@ import { firstValueFrom } from 'rxjs';
     </details>
     <details>
       <summary>Import a private CSV series</summary>
-      <div class="row">
+      <div class="feed-controls">
         <label>Name<input maxlength="120" [(ngModel)]="csvName" /></label
         ><label
           >Currency<input maxlength="12" [(ngModel)]="csvCurrency" /></label
@@ -189,10 +189,14 @@ import { firstValueFrom } from 'rxjs';
         font-size: 1rem;
         margin: 0 0 0.75rem;
       }
-      .row {
+      .feed-controls {
         display: flex;
         align-items: end;
         flex-wrap: wrap;
+        > * {
+          flex: 0 1 auto;
+          width: auto;
+        }
         gap: 0.5rem;
       }
       label {

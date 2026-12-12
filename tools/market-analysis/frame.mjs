@@ -7,7 +7,13 @@ import {
   disposablePineWorker
 } from './execution.mjs';
 import { BUILTIN_INDICATORS } from './indicators.mjs';
-import { DATA_PROVIDERS, DataRpc, UnifiedMarketData } from './market-data.mjs';
+import {
+  canonicalSymbol,
+  DATA_PROVIDERS,
+  DataRpc,
+  UnifiedMarketData
+} from './market-data.mjs';
+import { statusForMarket } from './market-status.mjs';
 import { BinanceMarketProvider } from './provider.mjs';
 
 let workspace;
@@ -55,12 +61,24 @@ function start(saved, theme = 'dark', allowRevised = false) {
   scripts = (content?.scripts ?? []).slice(0, 40);
   for (const script of scripts) validatePineSource(script.script);
   const thisGeneration = generation;
+  const relayStatus = (status) => {
+    if (thisGeneration !== generation) return;
+    const active = statusForMarket(
+      status,
+      workspace?.chart?.market ?? { symbol: 'BINANCE:BTCUSDT', timeframe: 'D' }
+    );
+    if (active) send('status', active);
+  };
   const provider = new BinanceMarketProvider({
     onStatus: (status) => {
       if (thisGeneration !== generation) return;
       if (status.state !== 'live' || Date.now() - lastStatus > 1000) {
         lastStatus = Date.now();
-        send('status', status);
+        relayStatus({
+          ...status,
+          providerId: 'BINANCE',
+          provider: 'Binance Spot'
+        });
       }
     }
   });
@@ -68,6 +86,7 @@ function start(saved, theme = 'dark', allowRevised = false) {
     binance: provider,
     rpc: (action, params) => dataRpc.request(action, params),
     allowRevised: content?.allowRevised ?? allowRevised,
+    onStatus: relayStatus,
     onFeed: (feed) => {
       if (thisGeneration === generation) send('feed', feed);
     }
@@ -130,7 +149,22 @@ function start(saved, theme = 'dark', allowRevised = false) {
   });
   workspace.on('state:changed', snapshot);
   workspace.on('fullscreen:changed', ({ on }) => send('fullscreen', on));
-  workspace.chart.on('error', report);
+  workspace.chart.on('load:start', ({ symbol, timeframe }) => {
+    if (thisGeneration === generation) send('market', { symbol, timeframe });
+  });
+  workspace.chart.on('load:end', ({ symbol, timeframe, bars }) => {
+    if (bars > 0)
+      relayStatus({
+        state: 'historical',
+        ...data.statuses.get(canonicalSymbol(symbol)),
+        symbol,
+        timeframe,
+        clearError: true
+      });
+  });
+  workspace.chart.on('error', (error) =>
+    send('chart-error', String(error?.message ?? error).slice(0, 2000))
+  );
   if (content) workspace.applyState(content.workspace);
   workspace.chart
     .ready()

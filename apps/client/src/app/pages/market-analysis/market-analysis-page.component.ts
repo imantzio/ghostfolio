@@ -73,6 +73,7 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
       ? 'dark'
       : 'light';
   public error = '';
+  public dataError = '';
   public notice = '';
   public connection = 'Connecting to Binance Spot…';
   public studioOpen = true;
@@ -110,6 +111,11 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
         payload
       ].slice(-40);
     }
+    if (type === 'market') {
+      this.dataError = '';
+      this.connection = String(payload.symbol) + ' · loading';
+    }
+    if (type === 'chart-error') this.dataError = String(payload).slice(0, 2000);
     if (type === 'ready')
       this.send('init', {
         theme: this.theme,
@@ -144,11 +150,12 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
     }
     if (type === 'status') {
       const state = String(payload.state ?? 'unknown');
-      this.connection = `Binance Spot · ${String(payload.ticker ?? 'BTCUSDT')} · ${state}`;
+      this.connection = `${String(payload.provider ?? 'Market data')} · ${String(payload.symbol ?? payload.ticker ?? '')} · ${state}`;
       if (payload.lastUpdate)
         this.connection += ` · ${new Date(payload.lastUpdate).toLocaleTimeString()}`;
       if (payload.state === 'error')
-        this.error = String(payload.message).slice(0, 1000);
+        this.dataError = String(payload.message).slice(0, 1000);
+      else if (payload.clearError) this.dataError = '';
     }
     this.changeDetector.detectChanges();
   };
@@ -217,6 +224,8 @@ export class GfMarketAnalysisPageComponent implements AfterViewInit, OnDestroy {
     this.send('research', value);
   }
   public refreshMarketData() {
+    this.dataError = '';
+    this.loaded = false;
     this.send('refresh-data', { theme: this.theme });
   }
   private async handleDataRequest(payload: any) {

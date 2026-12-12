@@ -73,6 +73,12 @@
     </button>
   </div>
   <div class="connection" role="status">{{ connection }}</div>
+  @if (dataError) {
+    <div class="feedback error" role="alert">
+      {{ dataError }}
+      <button type="button" (click)="refreshMarketData()">Retry data</button>
+    </div>
+  }
   @if (error) {
     <div class="feedback error" role="alert">{{ error }}</div>
   }
