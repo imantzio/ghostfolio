@@ -106,6 +106,15 @@ jobs:
         run: python3 scripts/release/ssh-promote.py --probe --output backend-probe.json
       - name: Report backend protocol and arming state
         run: cat backend-probe.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate source-promotion credential without changing a branch
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SOURCE_PROMOTION_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'Add production environment secret RELEASE_SOURCE_PROMOTION_TOKEN with repository Contents and Workflows write access.' >&2
+            exit 1
+          fi
+          gh api repos/imantzio/ghostfolio/git/ref/heads/production --jq .object.sha >/dev/null
 
   validate-promotion:
     if: inputs.operation == 'promote'
@@ -139,7 +148,7 @@ jobs:
 
   approved-promotion:
     permissions:
-      contents: write
+      contents: read
       actions: read
     needs: validate-promotion
     runs-on: ubuntu-latest
@@ -161,6 +170,15 @@ jobs:
           GHOSTFOLIO_PRODUCTION_ARMED: ${{ vars.GHOSTFOLIO_PRODUCTION_ARMED }}
           GHOSTFOLIO_BACKEND_PROTOCOL: ${{ vars.GHOSTFOLIO_BACKEND_PROTOCOL }}
         run: python3 scripts/release/release.py backend-gate
+      - name: Validate source-promotion credential before deployment
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SOURCE_PROMOTION_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'Add production environment secret RELEASE_SOURCE_PROMOTION_TOKEN with repository Contents and Workflows write access.' >&2
+            exit 1
+          fi
+          gh api repos/imantzio/ghostfolio/git/ref/heads/production --jq .object.sha >/dev/null
       - name: Connect ephemeral runner to the existing private tailnet
         uses: tailscale/github-action@v4
         with:
@@ -187,7 +205,7 @@ jobs:
           if-no-files-found: error
       - name: Advance production source after successful deployment
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_SOURCE_PROMOTION_TOKEN }}
           CANDIDATE_HASH: ${{ inputs.candidate_sha256 }}
         run: python3 scripts/release/release.py promote-branch --candidate candidate.json --result production-result.json --sha256 "$CANDIDATE_HASH"
       - name: Report successful release
