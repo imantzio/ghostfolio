@@ -45,6 +45,26 @@ class BrowserReleaseTests(unittest.TestCase):
             browser.require_acceptance(True, 'someone-else')
         browser.require_acceptance(True, 'imantzio')
 
+    def test_request_metadata_is_public_and_bound_to_candidate(self):
+        c = candidate()
+        location = {'candidate_run_id': 123, 'candidate_artifact_id': 456,
+                    'candidate_sha256': release.candidate_hash(c),
+                    'promotion_url': 'https://github.com/imantzio/ghostfolio/actions/runs/789'}
+        result = browser.request_metadata(c, location)
+        self.assertEqual(result['source_sha'], c['build']['source_sha'])
+        self.assertFalse(result['verify_only'])
+        self.assertEqual(set(result), set(location) | {'source_sha', 'image', 'verify_only'})
+        location['promotion_url'] = 'https://example.com/789'
+        with self.assertRaises(ValueError):
+            browser.request_metadata(c, location)
+
+    def test_verification_metadata_cannot_claim_a_production_request(self):
+        c = candidate()
+        result = browser.request_metadata(c, {'candidate_run_id': 123, 'candidate_artifact_id': 456,
+                                             'candidate_sha256': release.candidate_hash(c)})
+        self.assertTrue(result['verify_only'])
+        self.assertNotIn('promotion_url', result)
+
 
 if __name__ == '__main__':
     unittest.main()

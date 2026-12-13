@@ -60,4 +60,10 @@ jobs:
         run: |
           args=()
           if [ "$VERIFY_ONLY" = true ]; then args+=(--verify-only); fi
-          python3 scripts/release/browser-release.py prepare --state qa-state.json --accept-qa "${args[@]}"
+          python3 scripts/release/browser-release.py prepare --state qa-state.json --accept-qa --result production-request.json "${args[@]}"
+      - name: Retain public request and approval identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-request
+          path: production-request.json
+          if-no-files-found: error
