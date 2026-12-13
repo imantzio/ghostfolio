@@ -65,6 +65,19 @@ def summary(message):
             stream.write(message + '\n')
 
 
+def request_metadata(candidate, location):
+    fields = {'candidate_run_id', 'candidate_artifact_id', 'candidate_sha256'}
+    release.keys(location, fields | ({'promotion_url'} if 'promotion_url' in location else set()))
+    release.require(all(release.positive(location[name]) for name in ('candidate_run_id', 'candidate_artifact_id')),
+                    'Invalid candidate artifact location')
+    release.check_hash(candidate, location['candidate_sha256'])
+    if 'promotion_url' in location:
+        release.require(release.matches(r'https://github\.com/imantzio/ghostfolio/actions/runs/[1-9][0-9]*',
+                                        location['promotion_url']), 'Invalid production approval URL')
+    return {**location, 'source_sha': candidate['build']['source_sha'], 'image': candidate['build']['image'],
+            'verify_only': 'promotion_url' not in location}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='operation', required=True)
@@ -74,6 +87,7 @@ def main():
     prepare.add_argument('--state', type=Path, required=True)
     prepare.add_argument('--accept-qa', action='store_true')
     prepare.add_argument('--verify-only', action='store_true')
+    prepare.add_argument('--result', type=Path)
     args = parser.parse_args()
     if args.operation == 'build':
         run_id = dispatch_build()
@@ -91,6 +105,8 @@ def main():
         release.verify_online(candidate)
         summary('Accepted QA source: `' + candidate['build']['source_sha'] + '`')
         result = helper.request_release(candidate, request_promotion=not args.verify_only)
+        if args.result:
+            args.result.write_bytes(release.canonical(request_metadata(candidate, result)))
         if 'promotion_url' in result:
             summary('**Open production approval:** ' + result['promotion_url'])
             summary('Review deployments → production → Approve and deploy.')
