@@ -1,0 +1,69 @@
+name: Deploy QA
+run-name: Deploy QA from develop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ghostfolio-browser-qa
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'imantzio/ghostfolio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      build_run_id: ${{ steps.build.outputs.build_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release tooling
+        run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: Build and verify develop ARM64 image
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/browser-release.py build --output build-manifest.json
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment:
+      name: qa
+      url: http://100.81.41.77:3334/en/market-analysis
+    steps:
+      - uses: actions/checkout@v4
+      - name: Connect runner to private network
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.RELEASE_TAILSCALE_CLIENT_ID }}
+          oauth-secret: ${{ secrets.RELEASE_TAILSCALE_CLIENT_SECRET }}
+          tags: tag:ghostfolio-release
+      - name: Deploy exact successful build to QA
+        env:
+          QA_SSH_HOST: ${{ vars.QA_SSH_HOST }}
+          QA_SSH_USER: ${{ vars.QA_SSH_USER }}
+          QA_SSH_KEY: ${{ secrets.QA_SSH_KEY }}
+          QA_SSH_KNOWN_HOSTS: ${{ secrets.QA_SSH_KNOWN_HOSTS }}
+          BUILD_RUN: ${{ needs.build.outputs.build_run_id }}
+        run: python3 scripts/release/qa_transport.py deploy --build-run-id "$BUILD_RUN" --output qa-result.json
+      - name: Retain installed QA identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-result
+          path: qa-result.json
+          if-no-files-found: error
+      - name: Report QA ready for testing
+        run: |
+          echo 'QA deployed. Test it before requesting production.' >> "$GITHUB_STEP_SUMMARY"
+          echo '[Open QA](http://100.81.41.77:3334/en/market-analysis)' >> "$GITHUB_STEP_SUMMARY"
+          echo '[Request production release](https://github.com/imantzio/ghostfolio/actions/workflows/request-production.yml)' >> "$GITHUB_STEP_SUMMARY"
+          cat qa-result.json >> "$GITHUB_STEP_SUMMARY"

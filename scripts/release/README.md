@@ -1,5 +1,28 @@
 # QA release preparation
 
+## Browser release flow
+
+Commit and push application changes to `develop` with GitHub Desktop. In Actions,
+run **Deploy QA** from `main`. That trusted workflow builds `develop` through the
+existing CI/ARM64 workflow and deploys its exact digest to QA, preserving the QA
+database. Its summary links to QA and to the next release action.
+
+After testing QA, run **Request production release** from `main`, select the QA
+acceptance checkbox, and leave verification-only unchecked. It reads the image
+actually installed on the Pi, registers and verifies its candidate artifact, and
+links to the protected production approval. Select **Review deployments ->
+production -> Approve and deploy** there. No terminal commands or artifact IDs
+are needed for this flow.
+
+The separate `qa` environment permits only trusted `main` workflows and holds a
+QA-only forced-command SSH identity. It reuses the SSH-only Tailscale network
+credential but never receives the production deployment SSH key. The QA backend
+cannot invoke production deployment; it can only deploy staging or return public
+source/image metadata. Production retains its existing independent approval gate.
+
+Verification-only prepares and checks a candidate without requesting a production
+deployment. This is the safe end-to-end configuration test after QA setup.
+
 ## Operator shortcut on the Pi
 
 After the existing QA deployment command finishes and you have tested login,

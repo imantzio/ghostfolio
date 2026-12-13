@@ -11,6 +11,12 @@ SPEC.loader.exec_module(helper)
 
 
 class PrepareQaTests(unittest.TestCase):
+    def test_versioned_dispatch_uses_exact_response_run_id(self):
+        with patch.object(helper, 'mutate', return_value={'workflow_run_id': 900}), \
+             patch.object(helper.release, 'api', side_effect=AssertionError('no discovery polling needed')):
+            run = helper.dispatch({'operation': 'prepare'}, 'title')
+        self.assertEqual(run, {'id': 900, 'html_url': 'https://github.com/imantzio/ghostfolio/actions/runs/900'})
+
     def test_records_only_exact_installed_qa_image_and_current_production(self):
         c = helper.make_candidate(build(), build()['image'], candidate()['expected_production'], '2026-12-12T22:00:00Z')
         release.validate_candidate(c)
@@ -81,6 +87,18 @@ class PrepareQaTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'bad artifact'):
                 helper.request_release(candidate())
         self.assertEqual(dispatch.call_count, 1)
+
+    def test_verification_mode_stops_before_production_dispatch(self):
+        c = candidate()
+        with patch.object(helper, 'publish_candidate', return_value=('path', 'f' * 40)), \
+             patch.object(helper, 'dispatch', return_value={'id': 42, 'html_url': 'prepare-url'}) as dispatch, \
+             patch.object(helper.subprocess, 'run'), patch('builtins.print'), \
+             patch.object(helper.release, 'api', return_value={'artifacts': [{'id': 55, 'name': 'qa-candidate', 'expired': False}]}), \
+             patch.object(helper.release, 'fetch_candidate', return_value=c):
+            result = helper.request_release(c, request_promotion=False)
+        self.assertEqual(dispatch.call_count, 1)
+        self.assertNotIn('promotion_url', result)
+        self.assertEqual(result['candidate_run_id'], 42)
 
 
 if __name__ == '__main__':
