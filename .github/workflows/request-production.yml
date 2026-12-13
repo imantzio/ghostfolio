@@ -1,0 +1,63 @@
+name: Request production release
+run-name: Request release of the tested QA image
+
+on:
+  workflow_dispatch:
+    inputs:
+      qa_tested:
+        description: I tested QA login, portfolio, charts, saved documents and indicator cancellation
+        type: boolean
+        default: false
+        required: true
+      verify_only:
+        description: Verify candidate preparation only; do not request production approval
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: ghostfolio-browser-production-request
+  cancel-in-progress: false
+
+jobs:
+  request:
+    if: github.repository == 'imantzio/ghostfolio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require operator QA acceptance
+        env:
+          QA_TESTED: ${{ inputs.qa_tested }}
+        run: |
+          if [ "$QA_TESTED" != true ] || [ "$GITHUB_ACTOR" != imantzio ]; then
+            echo 'Test QA first, then select the QA acceptance checkbox as imantzio.' >&2
+            exit 1
+          fi
+      - name: Check release tooling
+        run: python3 -B -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: Connect runner to private network
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.RELEASE_TAILSCALE_CLIENT_ID }}
+          oauth-secret: ${{ secrets.RELEASE_TAILSCALE_CLIENT_SECRET }}
+          tags: tag:ghostfolio-release
+      - name: Read actual installed QA and production identity
+        env:
+          QA_SSH_HOST: ${{ vars.QA_SSH_HOST }}
+          QA_SSH_USER: ${{ vars.QA_SSH_USER }}
+          QA_SSH_KEY: ${{ secrets.QA_SSH_KEY }}
+          QA_SSH_KNOWN_HOSTS: ${{ secrets.QA_SSH_KNOWN_HOSTS }}
+        run: python3 scripts/release/qa_transport.py state --output qa-state.json
+      - name: Prepare candidate and request protected release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          args=()
+          if [ "$VERIFY_ONLY" = true ]; then args+=(--verify-only); fi
+          python3 scripts/release/browser-release.py prepare --state qa-state.json --accept-qa "${args[@]}"

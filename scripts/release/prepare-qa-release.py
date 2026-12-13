@@ -13,7 +13,8 @@ def now():
 
 
 def mutate(endpoint, method, payload):
-    result = subprocess.run(['gh', 'api', '--method', method,
+    headers = ['-H', 'X-GitHub-Api-Version: 2026-03-10'] if endpoint.endswith('/dispatches') else []
+    result = subprocess.run(['gh', 'api', *headers, '--method', method,
                              'repos/' + release.REPOSITORY + '/' + endpoint, '--input', '-'],
                             input=json.dumps(payload).encode(), capture_output=True)
     release.require(result.returncode == 0, 'GitHub refused ' + method + ' ' + endpoint)
@@ -55,7 +56,11 @@ def matches_run(run, title, started):
 
 def dispatch(inputs, title):
     started = now()
-    mutate('actions/workflows/release-tested-qa.yml/dispatches', 'POST', {'ref': 'main', 'inputs': inputs})
+    dispatched = mutate('actions/workflows/release-tested-qa.yml/dispatches', 'POST', {'ref': 'main', 'inputs': inputs})
+    if 'workflow_run_id' in dispatched:
+        run_id = dispatched['workflow_run_id']
+        release.require(release.positive(run_id), 'GitHub returned an invalid workflow run ID')
+        return {'id': run_id, 'html_url': 'https://github.com/' + release.REPOSITORY + '/actions/runs/' + str(run_id)}
     for _ in range(30):
         runs = release.api('actions/workflows/release-tested-qa.yml/runs?event=workflow_dispatch&branch=main&per_page=30')['workflow_runs']
         found = [run for run in runs if matches_run(run, title, started)]
@@ -66,7 +71,7 @@ def dispatch(inputs, title):
     raise ValueError('Workflow dispatched but not identified; inspect Actions before retrying')
 
 
-def request_release(candidate):
+def request_release(candidate, request_promotion=True):
     path, _ = publish_candidate(candidate)
     prepared = dispatch({'operation': 'prepare', 'candidate_path': path}, 'prepare candidate ' + path + ' from /')
     print('Preparing candidate: ' + prepared['html_url'], flush=True)
@@ -79,12 +84,17 @@ def request_release(candidate):
     digest = release.candidate_hash(candidate)
     fetched = release.fetch_candidate(prepared['id'], artifact, digest)
     release.require(fetched == candidate, 'Prepared artifact differs from accepted QA candidate')
+    location = {'candidate_run_id': prepared['id'], 'candidate_artifact_id': artifact, 'candidate_sha256': digest}
+    if not request_promotion:
+        print('Candidate verified; production deployment was not requested.')
+        return location
     title = 'promote candidate ' + digest + ' from ' + str(prepared['id']) + '/' + str(artifact)
     promoted = dispatch({'operation': 'promote', 'candidate_run_id': str(prepared['id']),
                          'candidate_artifact_id': str(artifact), 'candidate_sha256': digest}, title)
     print('Approve this production release: ' + promoted['html_url'])
     print('Review deployments -> production -> Approve and deploy')
     print('The application changes only after GitHub environment approval.')
+    return {**location, 'promotion_url': promoted['html_url']}
 
 
 def main():
